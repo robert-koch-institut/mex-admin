@@ -1,5 +1,7 @@
 import asyncio
 import concurrent.futures
+import threading
+import time
 from collections.abc import Coroutine
 from types import TracebackType
 from typing import Self
@@ -101,10 +103,12 @@ class ReloadingState:
         self.stored = stored
         self.values = [value.model_copy() for value in stored]
         self.locked = False
+        self.entered = 0
 
     async def __aenter__(self) -> Self:
         """Lock and reload the values from the store."""
         self.locked = True
+        self.entered += 1
         self.values = [value.model_copy() for value in self.stored]
         return self
 
@@ -142,6 +146,84 @@ def test_resolve_editor_values_in_background() -> None:
         EditorValue(identifier="id-2", text="Already Resolved"),
         EditorValue(text="Plain Text"),
         EditorValue(identifier="id-1", text="Resolved id-1"),
+    ]
+    assert state.entered == 2  # collect identifiers, then write back once
+
+
+def test_resolve_editor_values_in_background_batches_write_back() -> None:
+    identifiers = [f"id-{i}" for i in range(30)]
+    state = ReloadingState([EditorValue(identifier=i) for i in identifiers])
+
+    with patch(
+        "mex.admin.utils.resolve_identifier", side_effect=lambda i: f"Resolved {i}"
+    ) as mocked:
+        run_async(resolve_editor_values_in_background(state, lambda: state.values))
+
+    assert sorted(call.args[0] for call in mocked.call_args_list) == sorted(identifiers)
+    assert state.entered == 2
+    assert [value.text for value in state.stored] == [
+        f"Resolved {i}" for i in identifiers
+    ]
+
+
+def test_resolve_editor_values_in_background_respects_parallelization(
+    settings: AdminSettings,
+) -> None:
+    settings.backend_api_parallelization = 3
+    state = ReloadingState([EditorValue(identifier=f"id-{i}") for i in range(12)])
+    lock = threading.Lock()
+    running = 0
+    peak = 0
+
+    def resolve(identifier: str) -> str:
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.02)
+        with lock:
+            running -= 1
+        return f"Resolved {identifier}"
+
+    with patch("mex.admin.utils.resolve_identifier", side_effect=resolve):
+        run_async(resolve_editor_values_in_background(state, lambda: state.values))
+
+    assert peak == 3
+    assert all(value.text for value in state.stored)
+
+
+def test_resolve_editor_values_in_background_nothing_to_resolve() -> None:
+    state = ReloadingState([EditorValue(identifier="id-1", text="Done")])
+
+    with patch("mex.admin.utils.resolve_identifier") as mocked:
+        run_async(resolve_editor_values_in_background(state, lambda: state.values))
+
+    mocked.assert_not_called()
+    assert state.entered == 1
+
+
+def test_resolve_editor_values_in_background_failure() -> None:
+    state = ReloadingState(
+        [
+            EditorValue(identifier="id-ok"),
+            EditorValue(identifier="id-broken"),
+        ]
+    )
+
+    def resolve(identifier: str) -> str:
+        if identifier == "id-broken":
+            raise EmptySearchResultError(identifier)
+        return f"Resolved {identifier}"
+
+    with (
+        patch("mex.admin.utils.resolve_identifier", side_effect=resolve),
+        pytest.raises(EmptySearchResultError, match="id-broken"),
+    ):
+        run_async(resolve_editor_values_in_background(state, lambda: state.values))
+
+    assert state.stored == [
+        EditorValue(identifier="id-ok", text="Resolved id-ok"),
+        EditorValue(identifier="id-broken"),
     ]
 
 

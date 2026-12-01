@@ -51,22 +51,50 @@ async def resolve_editor_values_in_background(
 ) -> None:
     """Resolve unresolved editor values of a state from within a background task.
 
-    Every `async with state` reloads the state from the state manager, so editor
-    values must be looked up again after entering the context to be updated.
-    Identifiers are resolved outside of the context to keep the state unlocked.
+    Identifiers are resolved outside of the state context, to keep the state
+    unlocked, with up to `backend_api_parallelization` requests at the same time.
+    The resolved texts are written back in one go, because every `async with state`
+    reloads the state from the state manager and sends a delta to the browser,
+    which re-renders everything that depends on the changed vars.
+    Editor values must be looked up again after entering the context to be updated.
+
+    Identifiers that fail to resolve stay unresolved; once all others have been
+    written back, the first error is re-raised.
     """
     async with state:
-        identifiers = {
-            value.identifier
-            for value in get_editor_values()
-            if value.identifier and not value.text
-        }
-    for identifier in identifiers:
-        text = await asyncio.to_thread(resolve_identifier, identifier)
+        identifiers = list(
+            dict.fromkeys(
+                value.identifier
+                for value in get_editor_values()
+                if value.identifier and not value.text
+            )
+        )
+    if not identifiers:
+        return
+
+    settings = AdminSettings.get()
+    semaphore = asyncio.Semaphore(settings.backend_api_parallelization)
+
+    async def resolve(identifier: str) -> str:
+        async with semaphore:
+            return await asyncio.to_thread(resolve_identifier, identifier)
+
+    outcomes = await asyncio.gather(
+        *(resolve(identifier) for identifier in identifiers), return_exceptions=True
+    )
+    texts = {
+        identifier: outcome
+        for identifier, outcome in zip(identifiers, outcomes, strict=True)
+        if isinstance(outcome, str)
+    }
+    if texts:
         async with state:
             for value in get_editor_values():
-                if value.identifier == identifier and not value.text:
-                    value.text = text
+                if value.identifier in texts and not value.text:
+                    value.text = texts[value.identifier]
+    for outcome in outcomes:
+        if isinstance(outcome, BaseException):
+            raise outcome
 
 
 def load_settings() -> AdminSettings:
