@@ -304,7 +304,9 @@ def test_transform_models_to_results() -> None:
     )
     search_result = transform_models_to_search_results([unit_preview])
     assert len(search_result) == 1
-    assert search_result[0].model_dump() == {
+    assert search_result[0].model_dump(
+        exclude={"title": {"__all__": {"uid"}}, "preview": {"__all__": {"uid"}}}
+    ) == {
         "identifier": "000000000012345",
         "stem_type": "OrganizationalUnit",
         "title": [

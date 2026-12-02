@@ -37,6 +37,7 @@ def editor_field(field_translation: FieldTranslation) -> rx.Component:
                         ),
                         flex1_style,
                     ),
+                    key=primary_source.identifier,
                 ),
             ),
             align="stretch",
@@ -47,6 +48,7 @@ def editor_field(field_translation: FieldTranslation) -> rx.Component:
         ),
         custom_attrs={"data-testid": f"field-{field.name}"},
         role="row",
+        key=field.name,
     )
 
 
