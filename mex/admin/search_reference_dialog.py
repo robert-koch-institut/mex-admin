@@ -1,4 +1,5 @@
-from collections.abc import Generator, Iterable
+import asyncio
+from collections.abc import AsyncGenerator, Generator, Iterable
 from typing import cast
 
 import reflex as rx
@@ -126,7 +127,7 @@ class SearchReferenceDialogState(State, PaginationStateMixin):
         )
 
     @rx.event
-    def search(self) -> Generator[EventSpec | EventCallback[()] | None]:
+    async def search(self) -> AsyncGenerator[EventSpec | EventCallback[()] | None]:
         """Search for entities by query and reference_types."""
         if self.is_loading:
             return
@@ -135,7 +136,8 @@ class SearchReferenceDialogState(State, PaginationStateMixin):
         yield None
         connector = BackendApiConnector.get()
         try:
-            response = connector.fetch_preview_items(
+            response = await asyncio.to_thread(
+                connector.fetch_preview_items,
                 query_string=self.user_query,
                 entity_type=self.user_reference_types,
                 skip=self.skip,
@@ -147,9 +149,10 @@ class SearchReferenceDialogState(State, PaginationStateMixin):
             self.total = 0
             yield SearchReferenceDialogState.set_current_page(1)
             yield None
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching merged items", response_payload(exc)
-            )
+            ):
+                yield event
         else:
             self.is_loading = False
             self.results = transform_models_to_search_results(response.items, True)  # noqa: FBT003

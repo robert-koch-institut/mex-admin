@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
 import reflex as rx
@@ -58,17 +58,18 @@ class IngestState(State, PaginationStateMixin):
         self.query_string = ""
 
     @rx.event
-    def ingest_result(self, index: int) -> Generator[EventSpec]:
+    async def ingest_result(self, index: int) -> AsyncGenerator[EventSpec]:
         """Ingest the selected result to MEx backend."""
         connector = BackendApiConnector.get()
         model = self.get_value("results_extracted")[index]
         try:
             # TODO(ND): use user auth for backend requests (stop-gap MX-1616)
-            connector.ingest([model])
+            await asyncio.to_thread(connector.ingest, [model])
         except RequestException as exc:
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", f"error ingesting {model.stemType}", response_payload(exc)
-            )
+            ):
+                yield event
         else:
             self.results_transformed[index].show_ingest_button = False
             yield rx.toast.success(
@@ -88,10 +89,11 @@ class IngestState(State, PaginationStateMixin):
         yield rx.call_script("window.scrollTo({top: 0, behavior: 'smooth'});")
 
     @rx.event
-    def resolve_primary_source_titles(self) -> Generator[EventSpec]:
+    async def resolve_primary_source_titles(self) -> AsyncGenerator[EventSpec]:
         """Resolve the dynamic names of the aux providers."""
         for provider in self.aux_providers:
-            yield from provider.resolve_dynamic_name()
+            async for event in provider.resolve_dynamic_name():
+                yield event
 
     @rx.event
     def resolve_identifiers(self) -> Generator[EventSpec | EventCallback[()]]:
@@ -150,13 +152,14 @@ class IngestState(State, PaginationStateMixin):
                             result.show_ingest_button = False
 
     @rx.event
-    def refresh(self) -> Generator[EventSpec | EventCallback[()] | None]:
+    async def refresh(self) -> AsyncGenerator[EventSpec | EventCallback[()] | None]:
         """Refresh the search results."""
         connector = BackendApiConnector.get()
         self.is_loading = True
         yield None
         try:
-            response = connector.request(
+            response = await asyncio.to_thread(
+                connector.request,
                 method="GET",
                 endpoint=self.current_aux_provider.key.value,
                 params={
@@ -172,11 +175,12 @@ class IngestState(State, PaginationStateMixin):
             yield IngestState.set_total(0)
             yield IngestState.set_current_page(1)
             yield None
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend",
                 f"error fetching {self.current_aux_provider.static_name} items",
                 response_payload(exc),
-            )
+            ):
+                yield event
         else:
             self.is_loading = False
             container = PaginatedItemsContainer[AnyExtractedModel].model_validate(

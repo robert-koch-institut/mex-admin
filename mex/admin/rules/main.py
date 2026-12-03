@@ -21,6 +21,7 @@ from mex.admin.style_helper import (
     flex1_style,
     flex3_style,
 )
+from mex.common.types import Link, LinkLanguage, Text, TextLanguage
 
 locale_service = LocaleService.get()
 
@@ -266,13 +267,20 @@ def badge_input(
     field_name: str,
     index: int,
     input_config: InputConfig,
-    badge: str | None,
+    value: EditorValue,
 ) -> rx.Component:
     """Render an input component for editing a badge attribute."""
+    badge = value.badge
     return rx.fragment(
-        rx.foreach(
-            input_config.badge_titles,
-            render_span,
+        rx.cond(
+            input_config.text_or_link,
+            render_span(
+                rx.cond(value.external, LinkLanguage.__name__, TextLanguage.__name__)  # type: ignore[call-overload]
+            ),
+            rx.foreach(
+                input_config.badge_titles,
+                render_span,
+            ),
         ),
         rx.box(
             rx.select(
@@ -305,7 +313,8 @@ def additive_rule_input(
     field = field_translation.field
     return rx.hstack(
         rx.cond(
-            input_config.editable_href,
+            input_config.editable_href
+            & (~cast("rx.vars.BooleanVar", input_config.text_or_link) | value.external),
             add_flex1(href_input(field.name, index, value.href)),
         ),
         rx.cond(
@@ -322,7 +331,7 @@ def additive_rule_input(
         ),
         rx.cond(
             input_config.editable_badge,
-            add_flex1(badge_input(field.name, index, input_config, value.badge)),
+            add_flex1(badge_input(field.name, index, input_config, value)),
         ),
     )
 
@@ -408,28 +417,55 @@ def primary_source_name(
     )
 
 
+def _add_button(
+    label: str,
+    field_name: str,
+    external: bool,  # noqa: FBT001
+    test_id: str,
+) -> rx.Component:
+    """Render a single button for adding a new additive value."""
+    return rx.button(
+        rx.icon(
+            "circle-plus",
+            height="1rem",
+            width="1rem",
+        ),
+        label,
+        color_scheme="jade",
+        variant="soft",
+        size="1",
+        on_click=RuleState.add_additive_value(field_name, external),
+        custom_attrs={"data-testid": test_id},
+    )
+
+
 def new_additive_button(
     field_translation: FieldTranslation,
     primary_source_identifier: str,
+    input_config: InputConfig,
 ) -> rx.Component:
-    """Render a button for adding new additive rules to a given field."""
+    """Render buttons for adding new additive rules to a given field.
+
+    Fields that accept either text or links get one button for each.
+    """
     field_name = field_translation.field.name
+    label = (
+        f"{RuleState.label_additive_rule_add_button_prefix} {field_translation.label}"
+    )
+    test_id = f"new-additive-{field_name}-{primary_source_identifier}"
     return rx.card(
-        rx.button(
-            rx.icon(
-                "circle-plus",
-                height="1rem",
-                width="1rem",
+        rx.cond(
+            input_config.text_or_link,
+            rx.hstack(
+                _add_button(f"{label} ({Text.__name__})", field_name, False, test_id),  # noqa: FBT003
+                _add_button(
+                    f"{label} ({Link.__name__})",
+                    field_name,
+                    True,  # noqa: FBT003
+                    f"{test_id}-link",
+                ),
             ),
-            f"{RuleState.label_additive_rule_add_button_prefix} "
-            f"{field_translation.label}",
-            color_scheme="jade",
-            variant="soft",
-            size="1",
-            on_click=RuleState.add_additive_value(field_name),
-            custom_attrs={
-                "data-testid": f"new-additive-{field_name}-{primary_source_identifier}"
-            },
+            _add_button(label, field_name, False, test_id),  # noqa: FBT003
         ),
     )
 
@@ -467,6 +503,7 @@ def editor_primary_source_stack(
                 new_additive_button(
                     field_translation,
                     primary_source.identifier,
+                    primary_source.input_config,
                 ),
             ),
             # the add button is what fills this column when a primary source has

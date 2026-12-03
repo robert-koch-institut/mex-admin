@@ -18,6 +18,7 @@ class InputConfig(BaseModel):
     render_textarea: bool = False  # whether this field is rendered as a textarea
     allow_subtractive: bool = True  # whether this field belongs to an subtractive rule
     allow_preventive: bool = True  # whether this field belongs to an preventive rule
+    text_or_link: bool = False  # whether values can be either text or link
 
 
 class ValidationMessage(BaseModel):

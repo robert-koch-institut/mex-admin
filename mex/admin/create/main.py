@@ -154,7 +154,7 @@ def index() -> rx.Component:
             style=rx.Style(
                 flex="1",
                 width="100%",
-                marginTop="calc(2 * var(--space-6))",
+                marginTop="calc(2 * var(--space-4))",
             ),
         ),
     )

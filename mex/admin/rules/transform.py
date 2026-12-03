@@ -171,8 +171,8 @@ def _transform_model_to_input_config(  # noqa: PLR0911
             editable_href=editable,
             badge_default=LANGUAGE_VALUE_NONE,
             badge_options=[e.name for e in TextLanguage] + [LANGUAGE_VALUE_NONE],
-            badge_titles=[TextLanguage.__name__, LinkLanguage.__name__],
             allow_additive=editable,
+            text_or_link=True,
         )
     if field_name in VOCABULARY_FIELDS_BY_CLASS_NAME[entity_type]:
         options = VOCABULARIES_BY_FIELDS_BY_CLASS_NAMES[entity_type][field_name]
@@ -382,9 +382,11 @@ def _transform_editor_value_to_model_value(
     input_config: InputConfig,
 ) -> AnyModelValue:
     """Transform an editor value back to a value to be used in mex.common.models."""
+    # values of text-or-link fields are links when they are marked as external
     is_text_or_link = field_name in TEXT_OR_LINK_FIELDS_BY_CLASS_NAME[class_name]
     if (
-        field_name in LINK_FIELDS_BY_CLASS_NAME[class_name] or is_text_or_link
+        field_name in LINK_FIELDS_BY_CLASS_NAME[class_name]
+        or (is_text_or_link and value.external)
     ) and value.href:
         return Link(
             url=value.href,
@@ -394,7 +396,8 @@ def _transform_editor_value_to_model_value(
             title=value.text,
         )
     if (
-        field_name in TEXT_FIELDS_BY_CLASS_NAME[class_name] or is_text_or_link
+        field_name in TEXT_FIELDS_BY_CLASS_NAME[class_name]
+        or (is_text_or_link and not value.external)
     ) and value.text:
         return Text(
             language=TextLanguage[value.badge]
