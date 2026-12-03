@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changes
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [4.9.0] - 2026-12-03
+
+### Added
+
 - add support for text and link union fields
 
 ### Changes
@@ -20,8 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   combine it with the primary source filter (`hadPrimarySource` is omitted from it)
 - only refresh search results when the effective reference filters change
 
-### Deprecated
-
 ### Removed
 
 - removed the advanced search page and its nav entry
@@ -29,8 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - half-typed identifiers in the reference filter no longer break the search
-
-### Security
 
 ## [4.8.0] - 2026-11-10
 
