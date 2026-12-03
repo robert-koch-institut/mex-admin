@@ -1,13 +1,27 @@
-import pytest
-from playwright.sync_api import Page, expect
+import re
+from collections.abc import Iterable
 
+import pytest
+from playwright.sync_api import Locator, Page, expect
+
+from mex.common.backend_api.connector import BackendApiConnector
+from mex.common.fields import REFERENCE_FIELDS_BY_CLASS_NAME
 from mex.common.models import (
+    MERGED_MODEL_CLASSES,
     MEX_PRIMARY_SOURCE_STABLE_TARGET_ID,
+    ActivityRuleSetResponse,
+    AdditiveActivity,
     AnyExtractedModel,
+    AnyMergedModel,
     ExtractedActivity,
     ExtractedPrimarySource,
     ExtractedResource,
+    MergedOrganization,
+    MergedPerson,
+    MergedPrimarySource,
+    MergedResource,
 )
+from mex.common.transform import ensure_prefix
 from tests.conftest import build_search_summary_regex, build_ui_label_regex
 
 
@@ -346,3 +360,192 @@ def test_additional_titles_badge(
     expect(tooltip).not_to_contain_text(first_title.value)
     for title in resource_r2.title[1:]:
         expect(tooltip).to_contain_text(title.value)
+
+
+search_result_item_regex = re.compile(r"search-result-(.*)")
+
+
+def _set_checkbox(checkbox: Locator, *, checked: bool) -> None:
+    # the checkboxes are controlled by the backend state, so their checked attribute
+    # only flips once the state update arrives. `Locator.check` asserts the new
+    # state right after clicking and would fail on that delay.
+    if (checkbox.get_attribute("aria-checked") == "true") != checked:
+        checkbox.click()
+    if checked:
+        expect(checkbox).to_be_checked()
+    else:
+        expect(checkbox).not_to_be_checked()
+
+
+def _add_reference_filter(page: Page, index: int, field: str, value: str) -> None:
+    # picking a field adds a filter with one empty identifier input
+    page.get_by_test_id("add-reference-filter-select").click()
+    page.get_by_test_id(
+        re.compile(
+            rf"ref-filter-value-label-select-item-(.+)-(.*)\"field\":\s*\"{field}\"(.*)"
+        )
+    ).click()
+    page.get_by_test_id(f"filter-ref-{index}-value-0-value").fill(value)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("load_dummy_data")
+def test_reference_filter_one_field_filter(
+    search_page: Page, extracted_activity: ExtractedActivity
+) -> None:
+    page = search_page
+
+    # one matching contact
+    _add_reference_filter(page, 0, "contact", str(extracted_activity.contact[1]))
+    page.screenshot(path="tests_search_test_main-test_reference_filter_contact.png")
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(1)
+
+    # leaving edit mode shows the resolved contact as a link
+    page.get_by_test_id("filter-ref-0-value-0-edit").click()
+    resolved = page.get_by_test_id("filter-ref-0-value-0").get_by_role("link")
+    expect(resolved).to_have_attribute(
+        "href", re.compile(rf"/item/{extracted_activity.contact[1]}$")
+    )
+    expect(page.get_by_test_id("filter-ref-0-value-0-value")).to_have_count(0)
+
+    # an additional non-existing contact still yields the one match
+    page.get_by_test_id("ref-filter-0-add-value").click()
+    page.get_by_test_id("filter-ref-0-value-1-value").fill("AABBPxM98fOIPnPLr0AABB")
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(1)
+
+    # remove the values and the filter itself one by one
+    page.get_by_test_id("filter-ref-0-value-1-remove").click()
+    page.get_by_test_id("filter-ref-0-value-0-remove").click()
+    page.get_by_test_id("ref-filter-0-remove").click()
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(10)
+
+
+@pytest.mark.parametrize(
+    "entity_types_filter",
+    [
+        pytest.param([]),
+        pytest.param([MergedPrimarySource]),
+        pytest.param([MergedResource]),
+        pytest.param([MergedPerson, MergedOrganization]),
+    ],
+)
+@pytest.mark.integration
+@pytest.mark.usefixtures("load_dummy_data")
+def test_reference_filter_field_dependency(
+    search_page: Page, entity_types_filter: list[type[AnyMergedModel]]
+) -> None:
+    page = search_page
+
+    def _get_expected_fields(stem_types: Iterable[str]) -> set[str]:
+        return {
+            field
+            for merged_model_class in MERGED_MODEL_CLASSES
+            if not stem_types or merged_model_class.stemType in stem_types
+            for field in REFERENCE_FIELDS_BY_CLASS_NAME[
+                ensure_prefix(merged_model_class.stemType, "Extracted")
+            ]
+            # hadPrimarySource has its own filter and is omitted here
+            if field != "hadPrimarySource"
+        }
+
+    for type_filter in entity_types_filter:
+        _set_checkbox(
+            page.get_by_test_id(f"entity-type-{type_filter.stemType}"), checked=True
+        )
+
+    page.get_by_test_id("add-reference-filter-select").click()
+
+    select_options = page.get_by_test_id(
+        re.compile(r"ref-filter-value-label-select-item-.*")
+    )
+    expect(select_options).to_have_count(
+        len(_get_expected_fields([x.stemType for x in entity_types_filter]))
+    )
+    expect(
+        page.get_by_test_id(
+            re.compile(r"ref-filter-value-label-select-item-.*hadPrimarySource.*")
+        )
+    ).to_have_count(0)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("load_dummy_data")
+def test_reference_filter_combinations(
+    search_page: Page, extracted_activity: ExtractedActivity
+) -> None:
+    page = search_page
+
+    # shared contact
+    _add_reference_filter(page, 0, "contact", str(extracted_activity.contact[0]))
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(3)
+
+    # unique responsibleUnit
+    _add_reference_filter(
+        page, 1, "responsibleUnit", str(extracted_activity.responsibleUnit[0])
+    )
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(1)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("load_dummy_data")
+def test_reference_filter_combined_with_primary_source_filter(
+    search_page: Page,
+    extracted_activity: ExtractedActivity,
+    dummy_data_by_identifier_in_primary_source: dict[str, AnyExtractedModel],
+) -> None:
+    page = search_page
+    ps_1_id = dummy_data_by_identifier_in_primary_source["ps-1"].stableTargetId
+    ps_2_id = dummy_data_by_identifier_in_primary_source["ps-2"].stableTargetId
+
+    # shared contact: activity-1, resource-1 and resource-2
+    _add_reference_filter(page, 0, "contact", str(extracted_activity.contact[0]))
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(3)
+
+    # narrowed down to primary source one: activity-1 and resource-1
+    primary_sources = page.get_by_test_id("primary-source-filter")
+    _set_checkbox(
+        primary_sources.get_by_test_id(f"primary-source-filter-{ps_1_id}"),
+        checked=True,
+    )
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(2)
+    page.screenshot(
+        path="tests_search_test_main-test_reference_filter_combined_with_ps.png"
+    )
+
+    # primary sources are or-ed among each other: adds resource-2 again
+    _set_checkbox(
+        primary_sources.get_by_test_id(f"primary-source-filter-{ps_2_id}"),
+        checked=True,
+    )
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(3)
+
+    # removing the reference filter keeps only the primary source filter
+    page.get_by_test_id("ref-filter-0-remove").click()
+    expect(page.get_by_test_id("search-results-summary")).to_have_text(
+        build_search_summary_regex(1, 6, 6)
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("load_dummy_data")
+def test_reference_filter_combinations_with_editor_added_involved_unit(
+    search_page: Page,
+    extracted_activity: ExtractedActivity,
+    dummy_data_by_identifier_in_primary_source: dict[str, AnyExtractedModel],
+) -> None:
+    page = search_page
+    ou1_id = dummy_data_by_identifier_in_primary_source["ou-1"].stableTargetId
+
+    # add involvedUnit to activity-1 via a rule
+    connector = BackendApiConnector.get()
+    rules = ActivityRuleSetResponse(
+        stableTargetId=extracted_activity.stableTargetId,
+        additive=AdditiveActivity(involvedUnit=[ou1_id]),
+    )
+    connector.ingest([rules])
+
+    _add_reference_filter(page, 0, "contact", str(extracted_activity.contact[0]))
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(3)
+
+    _add_reference_filter(page, 1, "involvedUnit", str(ou1_id))
+    expect(page.get_by_test_id(search_result_item_regex)).to_have_count(1)

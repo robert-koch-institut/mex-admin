@@ -56,13 +56,12 @@ def test_state_has_write_access(user: User | None, expected: bool) -> None:  # n
     [
         (
             User(name="Reader", write_access=False),
-            ["/search", "/advanced-search/?page=1", ITEM_PATH],
+            ["/search", ITEM_PATH],
         ),
         (
             User(name="Writer", write_access=True),
             [
                 "/search",
-                "/advanced-search/?page=1",
                 "/create",
                 ITEM_PATH,
                 "/merge",
