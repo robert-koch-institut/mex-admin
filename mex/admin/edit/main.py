@@ -298,7 +298,7 @@ def editor() -> rx.Component:
         align="stretch",
         style=rx.Style(
             flex="1",
-            marginTop="calc(2 * var(--space-6))",
+            marginTop="calc(2 * var(--space-4))",
             overflow="auto",
         ),
     )

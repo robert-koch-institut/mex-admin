@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from urllib.parse import parse_qs, urlparse
 
 import reflex as rx
@@ -96,7 +96,7 @@ class EditState(RuleState):
             )
 
     @rx.event
-    def delete_reset(self) -> Generator[EventSpec | None]:
+    async def delete_reset(self) -> AsyncGenerator[EventSpec | None]:
         """Delete the merged item or reset its rules."""
         self.is_deleting = True
         yield None
@@ -106,14 +106,19 @@ class EditState(RuleState):
             # TODO(ND): use user auth for backend requests (stop-gap MX-1616)
             try:
                 if self.delete_reset_mode == "delete":
-                    connector.delete_merged_item(self.item_id, include_rule_set=True)
+                    await asyncio.to_thread(
+                        connector.delete_merged_item,
+                        self.item_id,
+                        include_rule_set=True,
+                    )
                 else:
-                    connector.delete_rule_set(self.item_id)
+                    await asyncio.to_thread(connector.delete_rule_set, self.item_id)
             except RequestException as exc:
                 self.is_deleting = False
-                yield from escalate_error(
+                for event in escalate_error(
                     "backend", "error deleting item", response_payload(exc)
-                )
+                ):
+                    yield event
                 return
 
             # drop local edits, they would be re-applied on the next refresh

@@ -1,3 +1,4 @@
+import asyncio
 import copy
 from collections.abc import AsyncGenerator, Generator
 from typing import TYPE_CHECKING, Literal, cast
@@ -217,7 +218,7 @@ class RuleState(State, LocalStorageMixinState):
         return rule_set_request_class()
 
     @rx.event
-    def refresh(self) -> Generator[EventSpec | None]:
+    async def refresh(self) -> AsyncGenerator[EventSpec | None]:  # noqa: C901
         """Refresh the edit or create page."""
         self.delete_reset_mode = None
         self.fields.clear()
@@ -233,19 +234,20 @@ class RuleState(State, LocalStorageMixinState):
             return
 
         try:
-            extracted_items = self._get_extracted_items()
+            extracted_items = await asyncio.to_thread(self._get_extracted_items)
         except RequestException as exc:
             self.is_loading = False
             self.load_error = "backend"
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching extracted items", response_payload(exc)
-            )
+            ):
+                yield event
             return
 
         if extracted_items:
             self.stem_type = transform_models_to_stem_type(extracted_items)
         try:
-            rule_set = self._get_rule_set()
+            rule_set = await asyncio.to_thread(self._get_rule_set)
         except RequestException as exc:
             self.is_loading = False
             # a missing rule-set for an item without any extracted items means
@@ -257,9 +259,10 @@ class RuleState(State, LocalStorageMixinState):
                 and not extracted_items
                 else "backend"
             )
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching rule items", response_payload(exc)
-            )
+            ):
+                yield event
             return
 
         if rule_set and self.item_id:
@@ -316,7 +319,7 @@ class RuleState(State, LocalStorageMixinState):
         return connector.create_rule_set(rule_set)
 
     @rx.event
-    def submit_rule_set(self) -> Generator[EventSpec]:
+    async def submit_rule_set(self) -> AsyncGenerator[EventSpec]:
         """Convert the fields to a rule set and submit it to the backend."""
         if self.stem_type is None:
             self.reset()  # type: ignore[no-untyped-call]
@@ -330,12 +333,15 @@ class RuleState(State, LocalStorageMixinState):
             self.validation_messages = transform_validation_error_to_messages(exc)
             return
         try:
-            rule_set_response = self._send_rule_set_request(rule_set_request)
+            rule_set_response = await asyncio.to_thread(
+                self._send_rule_set_request, rule_set_request
+            )
         except RequestException as exc:
             self.reset()  # type: ignore[no-untyped-call]
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error submitting rule set", response_payload(exc)
-            )
+            ):
+                yield event
             return
 
         yield RuleState.delete_local_state  # type: ignore[misc]
@@ -437,10 +443,16 @@ class RuleState(State, LocalStorageMixinState):
         yield RuleState.update_local_state  # type: ignore[misc]
 
     @rx.event
-    def add_additive_value(self, field_name: str) -> Generator[EventSpec]:
-        """Add an additive rule to the given field."""
+    def add_additive_value(
+        self,
+        field_name: str,
+        external: bool = False,  # noqa: FBT001, FBT002
+    ) -> Generator[EventSpec]:
+        """Add an additive rule to the given field, external marks it as a link."""
         primary_source = self._get_editable_primary_source_by_field_name(field_name)
-        primary_source.editor_values.append(EditorValue(being_edited=True))
+        primary_source.editor_values.append(
+            EditorValue(being_edited=True, external=external)
+        )
         yield RuleState.update_local_state  # type: ignore[misc]
 
     @rx.event

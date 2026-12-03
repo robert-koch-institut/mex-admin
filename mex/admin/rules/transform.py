@@ -55,6 +55,16 @@ from mex.common.types import (
     TextLanguage,
 )
 
+# fields that accept either `Text` or `Link` objects, e.g. `hasLegalBasis`
+TEXT_OR_LINK_FIELDS_BY_CLASS_NAME = {
+    class_name: sorted(
+        field_name
+        for field_name, field_types in types_by_field.items()
+        if set(field_types) == {Text, Link}
+    )
+    for class_name, types_by_field in ALL_TYPES_BY_FIELDS_BY_CLASS_NAMES.items()
+}
+
 
 def _get_primary_source_id_from_model(
     model: AnyExtractedModel | AnyMergedModel | AnyRuleModel,
@@ -153,6 +163,16 @@ def _transform_model_to_input_config(  # noqa: PLR0911
             badge_options=[e.name for e in LinkLanguage] + [LANGUAGE_VALUE_NONE],
             badge_titles=[LinkLanguage.__name__],
             allow_additive=editable,
+        )
+    if field_name in TEXT_OR_LINK_FIELDS_BY_CLASS_NAME[entity_type]:
+        return InputConfig(
+            editable_text=editable,
+            editable_badge=editable,
+            editable_href=editable,
+            badge_default=LANGUAGE_VALUE_NONE,
+            badge_options=[e.name for e in TextLanguage] + [LANGUAGE_VALUE_NONE],
+            allow_additive=editable,
+            text_or_link=True,
         )
     if field_name in VOCABULARY_FIELDS_BY_CLASS_NAME[entity_type]:
         options = VOCABULARIES_BY_FIELDS_BY_CLASS_NAMES[entity_type][field_name]
@@ -362,7 +382,12 @@ def _transform_editor_value_to_model_value(
     input_config: InputConfig,
 ) -> AnyModelValue:
     """Transform an editor value back to a value to be used in mex.common.models."""
-    if field_name in LINK_FIELDS_BY_CLASS_NAME[class_name] and value.href:
+    # values of text-or-link fields are links when they are marked as external
+    is_text_or_link = field_name in TEXT_OR_LINK_FIELDS_BY_CLASS_NAME[class_name]
+    if (
+        field_name in LINK_FIELDS_BY_CLASS_NAME[class_name]
+        or (is_text_or_link and value.external)
+    ) and value.href:
         return Link(
             url=value.href,
             language=LinkLanguage[value.badge]
@@ -370,7 +395,10 @@ def _transform_editor_value_to_model_value(
             else None,
             title=value.text,
         )
-    if field_name in TEXT_FIELDS_BY_CLASS_NAME[class_name] and value.text:
+    if (
+        field_name in TEXT_FIELDS_BY_CLASS_NAME[class_name]
+        or (is_text_or_link and not value.external)
+    ) and value.text:
         return Text(
             language=TextLanguage[value.badge]
             if value.badge and value.badge != LANGUAGE_VALUE_NONE

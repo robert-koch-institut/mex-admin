@@ -1,6 +1,7 @@
+import asyncio
 import json
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import AsyncGenerator, Generator, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -178,7 +179,7 @@ class AdvancedSearchState(State, PaginationStateMixin):
         return len(self.search_results)
 
     @rx.event
-    def search(self) -> Generator[EventSpec | None]:
+    async def search(self) -> AsyncGenerator[EventSpec | None]:
         """Perform the search with the current filters."""
         entity_type = [ensure_prefix(x, "Merged") for x in self.entity_types]
         skip = self.limit * (self.current_page - 1)
@@ -190,7 +191,8 @@ class AdvancedSearchState(State, PaginationStateMixin):
         connector = BackendApiConnector.get()
         start_time = time.monotonic()
         try:
-            fetch_result = connector.fetch_preview_items(
+            fetch_result = await asyncio.to_thread(
+                connector.fetch_preview_items,
                 query_string=self.query,
                 entity_type=entity_type,
                 reference_filters=reference_filters or None,
@@ -202,11 +204,12 @@ class AdvancedSearchState(State, PaginationStateMixin):
             self.search_results = []
             self.total = 0
             self.current_page = 1
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend",
                 "advanced search :: error fetching preview items",
                 response_payload(exc),
-            )
+            ):
+                yield event
         else:
             self.search_duration_seconds = time.monotonic() - start_time
             self.search_results = transform_models_to_search_results(fetch_result.items)

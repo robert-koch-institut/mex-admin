@@ -1,5 +1,6 @@
+import asyncio
 import time
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -151,7 +152,7 @@ class SearchState(State, PaginationStateMixin):
         )
 
     @rx.event
-    def refresh(self) -> Generator[EventSpec | EventCallback[()] | None]:
+    async def refresh(self) -> AsyncGenerator[EventSpec | EventCallback[()] | None]:
         """Refresh the search results."""
         connector = BackendApiConnector.get()
         entity_type = [
@@ -164,7 +165,8 @@ class SearchState(State, PaginationStateMixin):
         yield None
         start_time = time.monotonic()
         try:
-            response = connector.fetch_preview_items(
+            response = await asyncio.to_thread(
+                connector.fetch_preview_items,
                 query_string=self.query_string,
                 entity_type=entity_type,
                 reference_filters=reference_filters,
@@ -177,9 +179,10 @@ class SearchState(State, PaginationStateMixin):
             self.results = []
             yield SearchState.set_total(0)
             yield SearchState.set_current_page(1)
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching merged items", response_payload(exc)
-            )
+            ):
+                yield event
         else:
             self.search_duration_seconds = time.monotonic() - start_time
             self.is_loading = False
@@ -187,20 +190,22 @@ class SearchState(State, PaginationStateMixin):
             yield SearchState.set_total(response.total)
 
     @rx.event
-    def get_available_primary_sources(self) -> Generator[EventSpec]:
+    async def get_available_primary_sources(self) -> AsyncGenerator[EventSpec]:
         """Get all available primary sources."""
         connector = BackendApiConnector.get()
         maximum_number_of_primary_sources = 100
         try:
-            primary_sources_response = connector.fetch_preview_items(
+            primary_sources_response = await asyncio.to_thread(
+                connector.fetch_preview_items,
                 entity_type=[ensure_prefix(MergedPrimarySource.stemType, "Merged")],
                 skip=0,
                 limit=maximum_number_of_primary_sources,
             )
         except RequestException as exc:
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching primary sources", response_payload(exc)
-            )
+            ):
+                yield event
         else:
             available_primary_sources = transform_models_to_search_results(
                 primary_sources_response.items
