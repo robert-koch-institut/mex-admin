@@ -330,6 +330,30 @@ def test_transform_model_values_to_editor_values(
         pytest.param(
             "AdditiveResource",
             "Resource",
+            "hasLegalBasis",
+            InputConfig(
+                badge_options=[
+                    TextLanguage.DE.name,
+                    TextLanguage.EN.name,
+                    TextLanguage.FR.name,
+                    TextLanguage.ES.name,
+                    TextLanguage.RU.name,
+                    LANGUAGE_VALUE_NONE,
+                ],
+                badge_default=LANGUAGE_VALUE_NONE,
+                badge_titles=["TextLanguage", "LinkLanguage"],
+                editable_href=True,
+                editable_badge=True,
+                editable_text=True,
+                allow_additive=True,
+                allow_subtractive=True,
+                allow_preventive=True,
+            ),
+            id="text or link field",
+        ),
+        pytest.param(
+            "AdditiveResource",
+            "Resource",
             "keyword",
             InputConfig(
                 badge_options=[
@@ -855,6 +879,29 @@ def test_transform_fields_to_preventive(
             Text(language=None, value="Text"),
         ),
         (
+            EditorValue(
+                text="Gesetz", badge=LinkLanguage.DE.name, href="https://gesetz"
+            ),
+            "hasLegalBasis",
+            "AdditiveResource",
+            "Resource",
+            Link(url="https://gesetz", language=LinkLanguage.DE, title="Gesetz"),
+        ),
+        (
+            EditorValue(text="Einwilligung", badge=TextLanguage.DE.name),
+            "hasLegalBasis",
+            "AdditiveResource",
+            "Resource",
+            Text(language=TextLanguage.DE, value="Einwilligung"),
+        ),
+        (
+            EditorValue(text="Consent", badge=LANGUAGE_VALUE_NONE, href=""),
+            "hasLegalBasis",
+            "SubtractiveResource",
+            "Resource",
+            Text(language=None, value="Consent"),
+        ),
+        (
             EditorValue(text="ConsentType", badge=ConsentType.EXPRESSED_CONSENT.name),
             "hasConsentType",
             "AdditiveConsent",
@@ -901,6 +948,9 @@ def test_transform_fields_to_preventive(
         "link",
         "text",
         "textNoneLang",
+        "textOrLink_link",
+        "textOrLink_text",
+        "textOrLink_emptyHref",
         "vocab",
         "default_vocab",
         "temporal",
