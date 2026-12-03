@@ -3,9 +3,10 @@ import time
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 import reflex as rx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from reflex.event import EventCallback, EventSpec
 from requests import RequestException
 
@@ -55,13 +56,27 @@ class FieldDescriptor:
         )
 
 
+def _new_uid() -> str:
+    return uuid4().hex
+
+
+class RefFilterValue(BaseModel):
+    """One value row of a reference filter."""
+
+    value: str = ""
+    # Stable identity for keying the rendered row.
+    uid: str = Field(default_factory=_new_uid)
+
+
 class RefFilter(BaseModel):
     """Model to filter reference fields by values."""
 
     field_descriptor_json: str = ""
     field_label: str = ""
     field_value_types: list[str] = []
-    values: list[str] = []
+    values: list[RefFilterValue] = []
+    # Stable identity for keying the rendered filter.
+    uid: str = Field(default_factory=_new_uid)
 
 
 def _build_reference_filters(refs: Sequence[RefFilter]) -> list[ReferenceFilter]:
@@ -78,7 +93,7 @@ def _build_reference_filters(refs: Sequence[RefFilter]) -> list[ReferenceFilter]
     """
     reference_filters = []
     for ref in refs:
-        identifiers = [value for value in ref.values if value.strip()]
+        identifiers = [val.value for val in ref.values if val.value.strip()]
         if identifiers:
             reference_filters.append(
                 ReferenceFilter(
@@ -285,7 +300,7 @@ class AdvancedSearchState(State, PaginationStateMixin):
             value: The value to add.
         """
         if index < len(self.refs):
-            self.refs[index].values.append(value)
+            self.refs[index].values.append(RefFilterValue(value=value))
 
     @rx.event
     def set_ref_filter_value(self, index: int, val_index: int, value: str) -> None:
@@ -299,7 +314,7 @@ class AdvancedSearchState(State, PaginationStateMixin):
         if index < len(self.refs):
             values = self.refs[index].values
             if val_index < len(values):
-                values[val_index] = value
+                values[val_index].value = value
 
     @rx.event
     def remove_ref_filter_value(self, index: int, val_index: int) -> None:

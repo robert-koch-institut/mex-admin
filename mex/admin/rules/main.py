@@ -357,6 +357,7 @@ def editor_value_card(
         custom_attrs={
             "data-testid": f"value-{field_name}-{primary_source.identifier}-{index}"
         },
+        key=value.uid,
     )
 
 
@@ -507,6 +508,7 @@ def editor_primary_source(
         custom_attrs={
             "data-testid": f"primary-source-{field_name}-{primary_source.identifier}",
         },
+        key=primary_source.identifier,
     )
 
 
@@ -547,6 +549,7 @@ def editor_field(field_translation: FieldTranslation) -> rx.Component:
         style=rx.Style(margin="var(--space-3) 0"),
         custom_attrs={"data-testid": f"field-{field.name}"},
         role="row",
+        key=field.name,
     )
 
 

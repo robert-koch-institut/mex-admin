@@ -180,6 +180,7 @@ def tab_content() -> rx.Component:
                 spacing="5",
             ),
             value=provider.key,
+            key=provider.key,
         ),
     )
 

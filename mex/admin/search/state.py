@@ -62,7 +62,7 @@ class SearchState(State, PaginationStateMixin):
             key=lambda x: x.label,
         )
 
-    @rx.var(cache=False)
+    @rx.var
     def current_results_length(self) -> int:
         """Return the number of current search results."""
         return len(self.results)
