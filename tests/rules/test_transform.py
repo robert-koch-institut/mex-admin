@@ -1,7 +1,7 @@
 from typing import get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from mex.admin.models import LANGUAGE_VALUE_NONE, EditorValue
 from mex.admin.rules.models import (
@@ -76,6 +76,20 @@ from mex.common.types import (
     Year,
     YearMonthDayTime,
 )
+
+
+def _strip_uids(obj: object) -> object:
+    """Drop the generated editor value uids from a model dump."""
+    if isinstance(obj, dict):
+        return {k: _strip_uids(v) for k, v in obj.items() if k != "uid"}
+    if isinstance(obj, list):
+        return [_strip_uids(v) for v in obj]
+    return obj
+
+
+def _dump_without_uids(model: BaseModel) -> object:
+    """Dump a model without the generated editor value uids."""
+    return _strip_uids(model.model_dump())
 
 
 @pytest.mark.parametrize(
@@ -610,7 +624,7 @@ def test_transform_models_to_fields() -> None:
     # identifierInPrimarySource is NOT in MERGEABLE_FIELDS_BY_CLASS_NAME and has to be added
     assert len(editor_fields) == len(MERGEABLE_FIELDS_BY_CLASS_NAME["MergedPerson"]) + 1
     fields_by_name = {f.name: f for f in editor_fields}
-    assert fields_by_name["givenName"].model_dump() == {
+    assert _dump_without_uids(fields_by_name["givenName"]) == {
         "is_required": False,
         "value_type": ["str"],
         "name": "givenName",
@@ -681,7 +695,7 @@ def test_transform_models_to_fields() -> None:
             },
         ],
     }
-    assert fields_by_name["memberOf"].model_dump() == {
+    assert _dump_without_uids(fields_by_name["memberOf"]) == {
         "is_required": False,
         "value_type": ["MergedOrganizationalUnit"],
         "name": "memberOf",

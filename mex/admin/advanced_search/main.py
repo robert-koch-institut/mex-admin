@@ -1,6 +1,10 @@
 import reflex as rx
 
-from mex.admin.advanced_search.state import AdvancedSearchState, RefFilter
+from mex.admin.advanced_search.state import (
+    AdvancedSearchState,
+    RefFilter,
+    RefFilterValue,
+)
 from mex.admin.component_option_helper import build_pagination_options
 from mex.admin.layout import page
 from mex.admin.models import ValueLabelCheckboxItem
@@ -84,12 +88,12 @@ def filter_entity_type() -> rx.Component:
 
 
 def ref_filter_value(
-    ref: RefFilter, index: int, val: str, val_index: int
+    ref: RefFilter, index: int, val: RefFilterValue, val_index: int
 ) -> rx.Component:
     """Render specified value of ref filter."""
     return rx.hstack(
         rx.input(
-            value=val,
+            value=val.value,
             placeholder=f"{AdvancedSearchState.label_reference_filter_value_placeholder} '{ref.field_label}'",  # noqa: E501
             on_change=[
                 lambda value: AdvancedSearchState.set_ref_filter_value(
@@ -132,6 +136,7 @@ def ref_filter_value(
         ),
         align="center",
         style=rx.Style(padding_left="1em"),
+        key=val.uid,
     )
 
 
@@ -184,6 +189,7 @@ def ref_filter(ref: RefFilter, index: int) -> rx.Component:
             custom_attrs={"data-testid": f"ref-filter-{index}-add-value"},
         ),
         align="stretch",
+        key=ref.uid,
     )
 
 
