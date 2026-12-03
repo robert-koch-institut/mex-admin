@@ -17,9 +17,6 @@ msgstr "Primärquelle"
 msgid "search.result_summary.format"
 msgstr "Zeige {0}-{1} von insgesamt {2} Einträgen. Gefunden in {3:.1f} Sekunden."
 
-msgid "search.reference_field_filter.placeholder"
-msgstr "Feld zum Filtern"
-
 msgid "create.title.create_new"
 msgstr "Erzeugen von"
 
@@ -199,23 +196,17 @@ msgstr "Leider wurden keine Ergebnisse für '{}' gefunden :("
 msgid "search_reference_dialog.results.select_button"
 msgstr "Auswählen"
 
-msgid "layout.nav_bar.advanced_search_navitem"
-msgstr "Erweiterte Suche"
-
-msgid "advanced_search.reference_filter.add_value"
-msgstr "Hinzufügen"
-
-msgid "advanced_search.reference_filter.title"
+msgid "search.reference_filter.title"
 msgstr "Referenzfilter"
 
-msgid "advanced_search.reference_filter.remove_value"
-msgstr "Entferne"
+msgid "search.reference_filter.add_filter_placeholder"
+msgstr "Filter hinzufügen für …"
 
-msgid "advanced_search.reference_filter.value_placeholder"
-msgstr "ID für"
+msgid "search.reference_filter.add_value"
+msgstr "Referenz hinzufügen"
 
-msgid "advanced_search.entitytype_filter.title"
-msgstr "Entitätstyp"
+msgid "search.reference_filter.remove_filter"
+msgstr "Filter entfernen"
 
 msgid "layout.unsaved_changes_dialog.title"
 msgstr "Abmelden? Es gibt noch ungespeicherte Änderungen..."

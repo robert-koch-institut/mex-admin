@@ -17,9 +17,6 @@ msgstr "Primary source"
 msgid "search.result_summary.format"
 msgstr "Showing items {0}-{1} of {2} total. Took {3:.1f} seconds."
 
-msgid "search.reference_field_filter.placeholder"
-msgstr "Field to filter by"
-
 msgid "create.title.create_new"
 msgstr "Create new"
 
@@ -196,23 +193,17 @@ msgstr "We are sorry, but there are no entries for '{}' :("
 msgid "search_reference_dialog.results.select_button"
 msgstr "Select"
 
-msgid "layout.nav_bar.advanced_search_navitem"
-msgstr "Advanced Search"
-
-msgid "advanced_search.reference_filter.add_value"
-msgstr "Add"
-
-msgid "advanced_search.reference_filter.title"
+msgid "search.reference_filter.title"
 msgstr "Reference filters"
 
-msgid "advanced_search.reference_filter.remove_value"
-msgstr "Remove"
+msgid "search.reference_filter.add_filter_placeholder"
+msgstr "Add filter for …"
 
-msgid "advanced_search.reference_filter.value_placeholder"
-msgstr "Identifier for"
+msgid "search.reference_filter.add_value"
+msgstr "Add reference"
 
-msgid "advanced_search.entitytype_filter.title"
-msgstr "Entity type"
+msgid "search.reference_filter.remove_filter"
+msgstr "Remove filter"
 
 msgid "layout.unsaved_changes_dialog.title"
 msgstr "Logout? There are unsaved changes..."
