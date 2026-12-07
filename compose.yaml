@@ -43,7 +43,7 @@ services:
       mex-backend:
         condition: service_healthy
   mex-backend:
-    image: ghcr.io/robert-koch-institut/mex-backend:4.11.0@sha256:12690f16650962b4d3510d509289d8a3649e2d4592f0c05c1ad7729dc566fec9
+    image: ghcr.io/robert-koch-institut/mex-backend:4.11.1@sha256:8110977106d218c6b90d3189caa0cd9c5ce7dd2319ce184bce62b210bd3ca2cc
     ports:
       - 8080:8080
     environment:
