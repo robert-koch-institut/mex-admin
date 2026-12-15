@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-FROM python:3.14@sha256:12d187a59ecdeb95df0a78cd6107a84398455365a66cc2183db2be42b6067d33 AS builder
+FROM python:3.15@sha256:9a432b7f5e2d651c668113227e93fac71728470ccc792061e903c2f074741028 AS builder
 
 WORKDIR /build
 
@@ -26,7 +26,7 @@ RUN REFLEX_FRONTEND_PATH=/admin reflex export --frontend-only --no-zip --no-ssr 
     && mv .web/build/client dist/admin \
     && rm -rf .web
 
-FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 LABEL org.opencontainers.image.authors="mex@rki.de"
 LABEL org.opencontainers.image.description="Metadata admin web application."
@@ -47,7 +47,7 @@ ENV REFLEX_ENV_MODE=prod
 
 WORKDIR /app
 
-COPY --from=builder /usr/local/lib/python3.14/site-packages /usr/local/lib/python3.14/site-packages
+COPY --from=builder /usr/local/lib/python3.15/site-packages /usr/local/lib/python3.15/site-packages
 COPY --from=builder /usr/local/bin/admin-api /usr/local/bin/admin-api
 COPY --from=builder /usr/local/bin/admin-frontend /usr/local/bin/admin-frontend
 COPY --from=builder --chown=10001 /build/assets assets

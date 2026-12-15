@@ -71,7 +71,6 @@ def test_nav_bar_hides_write_only_pages(reader_user_page: Page) -> None:
     page.screenshot(path="tests_test_read_only-test_nav_bar_hides_write_only_pages.png")
 
     expect(page.get_by_test_id("nav-item-/search")).to_be_visible()
-    expect(page.get_by_test_id("nav-item-/advanced-search")).to_be_visible()
     expect(page.get_by_test_id("nav-item-/item/[item_id]")).to_be_visible()
 
     expect(page.get_by_test_id("nav-item-/create")).to_have_count(0)

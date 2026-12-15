@@ -1,7 +1,5 @@
 import reflex as rx
 
-from mex.admin.advanced_search.main import index as advanced_search_index
-from mex.admin.advanced_search.state import AdvancedSearchState
 from mex.admin.api.main import api as admin_api
 from mex.admin.create.main import index as create_index
 from mex.admin.create.state import CreateState
@@ -50,17 +48,6 @@ app.add_page(
         SearchState.load_search_params,
         SearchState.refresh,
         SearchState.resolve_identifiers,
-    ],
-)
-app.add_page(
-    advanced_search_index,
-    route="/advanced-search",
-    title="MEx Admin | Advanced Search",
-    on_load=[
-        State.check_mex_login,
-        State.load_nav,
-        AdvancedSearchState.search,
-        AdvancedSearchState.resolve_identifiers,
     ],
 )
 app.add_page(

@@ -34,11 +34,6 @@ class State(rx.State):
             raw_path="/search",
         ),
         NavItem(
-            title="layout.nav_bar.advanced_search_navitem",
-            route_ids=["/advanced-search"],
-            raw_path="/advanced-search/?page=1",
-        ),
-        NavItem(
             title="layout.nav_bar.create_navitem",
             route_ids=["/create", "/create/[draft_id]"],
             raw_path="/create",

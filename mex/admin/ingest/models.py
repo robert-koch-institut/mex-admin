@@ -1,7 +1,7 @@
-from collections.abc import Generator
+import asyncio
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
 
 from reflex.event import EventSpec
 from requests import RequestException
@@ -31,11 +31,12 @@ class AuxProvider:
         """Return the display name (dynamic if available, otherwise static)."""
         return self.dynamic_name or self.static_name
 
-    def resolve_dynamic_name(self) -> Generator[EventSpec, Any, Any]:
+    async def resolve_dynamic_name(self) -> AsyncGenerator[EventSpec]:
         """Resolve the dynamic name from the backend connector."""
         connector = BackendApiConnector.get()
         try:
-            response = connector.fetch_preview_items(
+            response = await asyncio.to_thread(
+                connector.fetch_preview_items,
                 query_string=self.key.value,
                 entity_type=["MergedPrimarySource"],
                 skip=0,
@@ -44,11 +45,12 @@ class AuxProvider:
             if response.items:
                 self.dynamic_name = str(response.items[0].title[-1].value)  # type: ignore[union-attr]
         except RequestException as exc:
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend",
                 f"error fetching title for {self.key.value}",
                 response_payload(exc),
-            )
+            ):
+                yield event
 
 
 ALL_AUX_PROVIDERS: list[AuxProvider] = [

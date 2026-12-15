@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changes
 
-- update reflex to `>=0.9.12,<0.10`
+- new template https://github.com/robert-koch-institut/mex-template/releases/tag/2.2.0
 
 ### Deprecated
 
@@ -20,6 +20,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 ### Security
+
+## [4.9.0] - 2026-12-03
+
+### Added
+
+- add support for text and link union fields
+
+### Changes
+
+- upgrade mex-common to 4.0.0
+- upgrade mex-model to 5.2.2
+- upgrade reflex to 0.11
+- move the reference filter from the advanced search into the search sidebar and
+  combine it with the primary source filter (`hadPrimarySource` is omitted from it)
+- only refresh search results when the effective reference filters change
+
+### Removed
+
+- removed the advanced search page and its nav entry
+
+### Fixed
+
+- half-typed identifiers in the reference filter no longer break the search
+
+## [4.8.0] - 2026-11-10
+
+### Added
+
+- add model config for the new `Location` stem type
+
+### Changes
+
+- new template https://github.com/robert-koch-institut/mex-template/releases/tag/2.1.0
+- upgrade neo4j:2026.10.1
+- upgrade mex-backend to 4.8.0
+- upgrade mex-common to 3.6.1
+- upgrade mex-model to 5.2.1
+- upgrade to python 3.15
+- update reflex to `>=0.10.1,<0.11`
+
+### Removed
+
+- disable unused redoc api documentation, swagger ui at `/docs` stays
+
+### Fixed
+
+- allow the api in the frontend csp under the hostname the frontend is opened
+  with, because reflex swaps `localhost` for it (e.g. `127.0.0.1`)
+- send an empty query string and entity type list on advanced searches, because
+  mex-backend 4.8.0 rejects `null` for both and the edit, rules and advanced search
+  pages failed with 422
+
+### Security
+
+- set security headers (CSP, HSTS, nosniff, referrer policy, frame options,
+  cache control) on all api and frontend responses
+
+## [4.7.0] - 2026-10-20
+
+### Changes
+
+- update reflex to `>=0.9.12,<0.10`
 
 ## [4.6.0] - 2026-10-07
 

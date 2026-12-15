@@ -1,9 +1,9 @@
 import asyncio
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from urllib.parse import parse_qs, urlparse
 
 import reflex as rx
-from reflex.event import EventSpec
+from reflex.event import EventCallback, EventSpec
 from requests import RequestException
 
 from mex.admin.exceptions import escalate_error, response_payload
@@ -14,6 +14,7 @@ from mex.admin.transform import transform_models_to_search_results
 from mex.admin.utils import resolve_editor_value
 from mex.common.backend_api.connector import BackendApiConnector, ReferenceFilter
 from mex.common.logging import logger
+from mex.common.models import WORKFLOW_MODEL_CLASSES_BY_NAME
 from mex.common.types import PublishingTarget
 
 
@@ -25,7 +26,9 @@ class EditState(RuleState):
     superseded_by_backward: list[SearchResult] = []
 
     @rx.event
-    def resolve_superseded_by_backward(self) -> Generator[EventSpec]:
+    def resolve_superseded_by_backward(
+        self,
+    ) -> Generator[EventSpec | EventCallback[()]]:
         """Load the superseding items for the current item.
 
         Background events start right away and do not wait for the events queued
@@ -48,20 +51,22 @@ class EditState(RuleState):
             try:
                 results = await asyncio.to_thread(
                     lambda: transform_models_to_search_results(
-                        connector.fetch_all_merged_items(
+                        connector.fetch_preview_items(
+                            query_string="",
+                            entity_type=[],
                             reference_filters=[
                                 ReferenceFilter(
                                     field="supersededBy", identifiers=[item_id]
                                 )
-                            ]
-                        )
+                            ],
+                        ).items
                     )
                 )
             except RequestException as ex:
                 logger.error(
                     "%s - %s: %s",
                     "backend",
-                    "error fetching superseding items using 'fetch_all_merged_items'.",
+                    "error fetching superseding items",
                     response_payload(ex),
                     exc_info=False,
                 )
@@ -80,13 +85,18 @@ class EditState(RuleState):
         """Toggle the given publish target by id."""
         if self.workflow_rule:
             target = PublishingTarget(publish_target_id)
-            if publish_target_id in self.workflow_rule.forbiddenPublishingTarget:
-                self.workflow_rule.forbiddenPublishingTarget.remove(target)
+            forbidden = list(self.workflow_rule.forbiddenPublishingTarget)
+            if target in forbidden:
+                forbidden.remove(target)
             else:
-                self.workflow_rule.forbiddenPublishingTarget.append(target)
+                forbidden.append(target)
+            cls = WORKFLOW_MODEL_CLASSES_BY_NAME[f"Workflow{self.stem_type}"]
+            self.workflow_rule = cls.model_validate(
+                {"forbiddenPublishingTarget": forbidden}
+            )
 
     @rx.event
-    def delete_reset(self) -> Generator[EventSpec | None]:
+    async def delete_reset(self) -> AsyncGenerator[EventSpec | None]:
         """Delete the merged item or reset its rules."""
         self.is_deleting = True
         yield None
@@ -96,14 +106,19 @@ class EditState(RuleState):
             # TODO(ND): use user auth for backend requests (stop-gap MX-1616)
             try:
                 if self.delete_reset_mode == "delete":
-                    connector.delete_merged_item(self.item_id, include_rule_set=True)
+                    await asyncio.to_thread(
+                        connector.delete_merged_item,
+                        self.item_id,
+                        include_rule_set=True,
+                    )
                 else:
-                    connector.delete_rule_set(self.item_id)
+                    await asyncio.to_thread(connector.delete_rule_set, self.item_id)
             except RequestException as exc:
                 self.is_deleting = False
-                yield from escalate_error(
+                for event in escalate_error(
                     "backend", "error deleting item", response_payload(exc)
-                )
+                ):
+                    yield event
                 return
 
             # drop local edits, they would be re-applied on the next refresh

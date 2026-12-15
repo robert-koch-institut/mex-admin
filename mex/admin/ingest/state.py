@@ -1,9 +1,9 @@
 import asyncio
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
 import reflex as rx
-from reflex.event import EventSpec
+from reflex.event import EventCallback, EventSpec
 from requests import RequestException
 
 from mex.admin.exceptions import escalate_error, response_payload
@@ -58,17 +58,18 @@ class IngestState(State, PaginationStateMixin):
         self.query_string = ""
 
     @rx.event
-    def ingest_result(self, index: int) -> Generator[EventSpec]:
+    async def ingest_result(self, index: int) -> AsyncGenerator[EventSpec]:
         """Ingest the selected result to MEx backend."""
         connector = BackendApiConnector.get()
         model = self.get_value("results_extracted")[index]
         try:
             # TODO(ND): use user auth for backend requests (stop-gap MX-1616)
-            connector.ingest([model])
+            await asyncio.to_thread(connector.ingest, [model])
         except RequestException as exc:
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", f"error ingesting {model.stemType}", response_payload(exc)
-            )
+            ):
+                yield event
         else:
             self.results_transformed[index].show_ingest_button = False
             yield rx.toast.success(
@@ -88,13 +89,14 @@ class IngestState(State, PaginationStateMixin):
         yield rx.call_script("window.scrollTo({top: 0, behavior: 'smooth'});")
 
     @rx.event
-    def resolve_primary_source_titles(self) -> Generator[EventSpec]:
+    async def resolve_primary_source_titles(self) -> AsyncGenerator[EventSpec]:
         """Resolve the dynamic names of the aux providers."""
         for provider in self.aux_providers:
-            yield from provider.resolve_dynamic_name()
+            async for event in provider.resolve_dynamic_name():
+                yield event
 
     @rx.event
-    def resolve_identifiers(self) -> Generator[EventSpec]:
+    def resolve_identifiers(self) -> Generator[EventSpec | EventCallback[()]]:
         """Resolve identifiers to human readable display values.
 
         Background events start right away and do not wait for the events queued
@@ -115,7 +117,7 @@ class IngestState(State, PaginationStateMixin):
         )
 
     @rx.event
-    def flag_ingested_items(self) -> Generator[EventSpec]:
+    def flag_ingested_items(self) -> Generator[EventSpec | EventCallback[()]]:
         """Check and flag, if any result is already ingested into backend.
 
         Background events start right away and do not wait for the events queued
@@ -150,13 +152,14 @@ class IngestState(State, PaginationStateMixin):
                             result.show_ingest_button = False
 
     @rx.event
-    def refresh(self) -> Generator[EventSpec | None]:
+    async def refresh(self) -> AsyncGenerator[EventSpec | EventCallback[()] | None]:
         """Refresh the search results."""
         connector = BackendApiConnector.get()
         self.is_loading = True
         yield None
         try:
-            response = connector.request(
+            response = await asyncio.to_thread(
+                connector.request,
                 method="GET",
                 endpoint=self.current_aux_provider.key.value,
                 params={
@@ -169,14 +172,15 @@ class IngestState(State, PaginationStateMixin):
             self.is_loading = False
             self.results_transformed = []
             self.results_extracted = []
-            yield IngestState.set_total(0)  # type: ignore[operator]
-            yield IngestState.set_current_page(1)  # type: ignore[operator]
+            yield IngestState.set_total(0)
+            yield IngestState.set_current_page(1)
             yield None
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend",
                 f"error fetching {self.current_aux_provider.static_name} items",
                 response_payload(exc),
-            )
+            ):
+                yield event
         else:
             self.is_loading = False
             container = PaginatedItemsContainer[AnyExtractedModel].model_validate(
@@ -184,7 +188,7 @@ class IngestState(State, PaginationStateMixin):
             )
             self.results_extracted = container.items
             self.results_transformed = transform_models_to_results(container.items)
-            self.set_total(container.total)  # type: ignore[operator]
+            self.set_total(container.total)
 
     @label_var(label_id="ingest.button_ingest")
     def label_button_ingest(self) -> None:

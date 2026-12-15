@@ -1,11 +1,12 @@
+import asyncio
 import math
 import time
-from collections.abc import Generator, Iterable
-from typing import Literal
+from collections.abc import AsyncGenerator, Generator, Iterable
+from typing import Literal, cast
 
 import reflex as rx
 from pydantic import BaseModel
-from reflex.event import EventSpec
+from reflex.event import EventCallback, EventSpec
 from requests import RequestException
 
 from mex.admin.exceptions import escalate_error, response_payload
@@ -19,6 +20,7 @@ from mex.admin.value_label_select import ValueLabelSelectItem
 from mex.common.backend_api.connector import BackendApiConnector
 from mex.common.models import MERGED_MODEL_CLASSES
 from mex.common.transform import ensure_prefix
+from mex.common.types import AnyMergedIdentifier
 
 # The item that is superseded (left) and the one that survives the merge (right).
 # This has to stay a plain assignment: a PEP 695 `type` alias would be a
@@ -200,7 +202,7 @@ class MergeState(State):
     @rx.event
     def reset_stem_type(self) -> None:
         """Set the stem type to the first available one in alphabetical order."""
-        self.set_stem_type(self.value_label_stem_types[0].value)  # type: ignore[operator]
+        self.set_stem_type(self.value_label_stem_types[0].value)
 
     @rx.event
     def set_current_page(self, side: MergeSide, page_number: str | int) -> None:
@@ -217,15 +219,15 @@ class MergeState(State):
     @rx.event
     def go_to_previous_page(self, side: MergeSide) -> None:
         """Navigate to the previous page of one side."""
-        self.set_current_page(side, self.current_pages[side] - 1)  # type: ignore[operator]
+        self.set_current_page(side, self.current_pages[side] - 1)
 
     @rx.event
     def go_to_next_page(self, side: MergeSide) -> None:
         """Navigate to the next page of one side."""
-        self.set_current_page(side, self.current_pages[side] + 1)  # type: ignore[operator]
+        self.set_current_page(side, self.current_pages[side] + 1)
 
     @rx.event
-    def resolve_identifiers(self) -> Generator[EventSpec]:
+    def resolve_identifiers(self) -> Generator[EventSpec | EventCallback[()]]:
         """Resolve identifiers to human readable display values.
 
         Background events start right away and do not wait for the events queued
@@ -247,17 +249,25 @@ class MergeState(State):
         )
 
     @rx.event
-    def refresh(
+    async def refresh(
         self,
         sides: Iterable[MergeSide] = ("goner", "keeper"),
-    ) -> Generator[EventSpec | None]:
+    ) -> AsyncGenerator[EventSpec | None]:
         """Refresh the search results for the specified sides."""
+        async for update in self._refresh_sides(sides):
+            yield update
+
+    async def _refresh_sides(
+        self, sides: Iterable[MergeSide]
+    ) -> AsyncGenerator[EventSpec | None]:
+        """Reset the selection and refresh the results for the specified sides."""
         for side in ("goner", "keeper"):
             if side in sides:
                 self.selected_items[side] = None
-                yield from self._refresh(side)
+                async for update in self._refresh(side):
+                    yield update
 
-    def _refresh(self, side: MergeSide) -> Generator[EventSpec | None]:
+    async def _refresh(self, side: MergeSide) -> AsyncGenerator[EventSpec | None]:
         """Refresh the search results for one side."""
         connector = BackendApiConnector.get()
         entity_type = [ensure_prefix(self.stem_type, "Merged")]
@@ -265,7 +275,8 @@ class MergeState(State):
         yield None
         start_time = time.monotonic()
         try:
-            response = connector.fetch_preview_items(
+            response = await asyncio.to_thread(
+                connector.fetch_preview_items,
                 query_string=self.query_strings[side],
                 entity_type=entity_type,
                 skip=self._skip(side),
@@ -278,9 +289,10 @@ class MergeState(State):
             self.results_count[side] = 0
             self.total_count[side] = 0
             yield None
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching merged items", response_payload(exc)
-            )
+            ):
+                yield event
         else:
             self.search_duration_seconds[side] = time.monotonic() - start_time
             self.is_loading = False
@@ -288,33 +300,34 @@ class MergeState(State):
             self.results_count[side] = len(self._results(side))
             self.total_count[side] = response.total
             # the current page can fall outside the range when the total shrinks
-            self.set_current_page(side, self.current_pages[side])  # type: ignore[operator]
+            self.set_current_page(side, self.current_pages[side])
 
     @rx.event
-    def submit_merge_items(self) -> Generator[EventSpec | None]:
+    async def submit_merge_items(
+        self,
+    ) -> AsyncGenerator[EventSpec | EventCallback[()] | None]:
         """Submit merging the selected goner into the selected keeper."""
-        goner_identifier = self._selected_identifier("goner")
-        keeper_identifier = self._selected_identifier("keeper")
+        goner_identifier = cast(
+            "AnyMergedIdentifier", self._selected_identifier("goner")
+        )
+        keeper_identifier = cast(
+            "AnyMergedIdentifier", self._selected_identifier("keeper")
+        )
         if not (goner_identifier and keeper_identifier):
             # the submit button is disabled until both sides have a selection
             return
         connector = BackendApiConnector.get()
         try:
-            # TODO(ND): use the dedicated connector method once it is available
             # TODO(ND): use user auth for backend requests (stop-gap MX-1616)
-            connector.request(
-                method="POST",
-                endpoint="merge",
-                payload={
-                    "gonerIdentifier": str(goner_identifier),
-                    "keeperIdentifier": str(keeper_identifier),
-                },
+            await asyncio.to_thread(
+                connector.merge_items, goner_identifier, keeper_identifier
             )
         except RequestException as exc:
             # keep the selections, so a transient error can be retried as-is
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error merging items", response_payload(exc)
-            )
+            ):
+                yield event
         else:
             yield rx.toast.success(
                 title=self.label_toast_success_title,
@@ -327,8 +340,9 @@ class MergeState(State):
                 duration=5000,
             )
             # the goner is a tombstone now, so both result lists are stale
-            yield from self.refresh()  # type: ignore[operator]
-            yield MergeState.resolve_identifiers  # type: ignore[misc]
+            async for update in self._refresh_sides(("goner", "keeper")):
+                yield update
+            yield MergeState.resolve_identifiers
 
     def _result_summary_args(self, side: MergeSide) -> list[float]:
         # the range is 1-based and inclusive, but collapses to 0-0 without results

@@ -1,7 +1,7 @@
 from typing import get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from mex.admin.models import LANGUAGE_VALUE_NONE, EditorValue
 from mex.admin.rules.models import (
@@ -71,12 +71,28 @@ from mex.common.types import (
     MergedPersonIdentifier,
     MergedPrimarySourceIdentifier,
     PublishingTarget,
+    ResourceCreationMethod,
+    TemporalEntityPrecision,
     Text,
     TextLanguage,
     Theme,
     Year,
     YearMonthDayTime,
 )
+
+
+def _strip_uids(obj: object) -> object:
+    """Drop the generated editor value uids from a model dump."""
+    if isinstance(obj, dict):
+        return {k: _strip_uids(v) for k, v in obj.items() if k != "uid"}
+    if isinstance(obj, list):
+        return [_strip_uids(v) for v in obj]
+    return obj
+
+
+def _dump_without_uids(model: BaseModel) -> object:
+    """Dump a model without the generated editor value uids."""
+    return _strip_uids(model.model_dump())
 
 
 @pytest.mark.parametrize(
@@ -126,7 +142,7 @@ def test_get_primary_source_id_from_model_error() -> None:
         (
             MergedConsent(
                 identifier=MergedContactPointIdentifier.generate(),
-                hasConsentStatus=ConsentStatus["VALID_FOR_PROCESSING"],
+                hasConsentStatus=ConsentStatus.VALID_FOR_PROCESSING,
                 hasDataSubject=MergedPersonIdentifier.generate(),
                 isIndicatedAtTime=YearMonthDayTime("2022-09-30T20:48:35Z"),
             ),
@@ -135,7 +151,7 @@ def test_get_primary_source_id_from_model_error() -> None:
             [
                 EditorValue(
                     text="ConsentStatus",
-                    badge=ConsentStatus["VALID_FOR_PROCESSING"].name,
+                    badge=ConsentStatus.VALID_FOR_PROCESSING.name,
                 )
             ],
         ),
@@ -244,15 +260,7 @@ def test_transform_model_values_to_editor_values(
             "created",
             InputConfig(
                 badge_default="year",
-                badge_options=[
-                    "year",
-                    "month",
-                    "day",
-                    "hour",
-                    "minute",
-                    "second",
-                    "microsecond",
-                ],
+                badge_options=[e.value for e in TemporalEntityPrecision],
                 badge_titles=["TemporalEntityPrecision"],
                 editable_badge=True,
                 editable_text=True,
@@ -302,7 +310,7 @@ def test_transform_model_values_to_editor_values(
                     "CREATIVE_COMMONS_ATTRIBUTION_4_0_INTERNATIONAL"
                 ].name,
                 badge_options=[
-                    License["CREATIVE_COMMONS_ATTRIBUTION_4_0_INTERNATIONAL"].name
+                    License.CREATIVE_COMMONS_ATTRIBUTION_4_0_INTERNATIONAL.name
                 ],
                 badge_titles=["License"],
                 editable_badge=True,
@@ -335,6 +343,30 @@ def test_transform_model_values_to_editor_values(
                 allow_preventive=True,
             ),
             id="link field",
+        ),
+        pytest.param(
+            "AdditiveResource",
+            "Resource",
+            "hasLegalBasis",
+            InputConfig(
+                badge_options=[
+                    TextLanguage.DE.name,
+                    TextLanguage.EN.name,
+                    TextLanguage.FR.name,
+                    TextLanguage.ES.name,
+                    TextLanguage.RU.name,
+                    LANGUAGE_VALUE_NONE,
+                ],
+                badge_default=LANGUAGE_VALUE_NONE,
+                editable_href=True,
+                editable_badge=True,
+                editable_text=True,
+                allow_additive=True,
+                allow_subtractive=True,
+                allow_preventive=True,
+                text_or_link=True,
+            ),
+            id="text or link field",
         ),
         pytest.param(
             "AdditiveResource",
@@ -437,6 +469,7 @@ def test_transform_model_to_input_config(
         (
             [
                 ExtractedPerson(
+                    fullName=["Test Person"],
                     identifierInPrimarySource="person-000",
                     hadPrimarySource=MEX_PRIMARY_SOURCE_STABLE_TARGET_ID,
                 )
@@ -474,6 +507,7 @@ def test_id_shown_with_extracted_items(
     [
         (
             ExtractedPerson(
+                fullName=["Test Person"],
                 identifierInPrimarySource="example",
                 hadPrimarySource=MergedPrimarySourceIdentifier("primarySourceId"),
                 givenName=["Example"],
@@ -507,6 +541,7 @@ def test_id_shown_with_extracted_items(
         ),
         (
             ExtractedPerson(
+                fullName=["Test Person"],
                 identifierInPrimarySource="given-family",
                 hadPrimarySource=MergedPrimarySourceIdentifier("primarySourceId"),
                 givenName=["Given", "Gegeben"],
@@ -579,6 +614,7 @@ def test_transform_models_to_fields() -> None:
     editor_fields = transform_models_to_fields(
         [
             ExtractedPerson(
+                fullName=["Test Person"],
                 email=["person000@rki.de"],
                 hadPrimarySource=MEX_PRIMARY_SOURCE_STABLE_TARGET_ID,
                 identifierInPrimarySource="person-000",
@@ -591,7 +627,7 @@ def test_transform_models_to_fields() -> None:
     # identifierInPrimarySource is NOT in MERGEABLE_FIELDS_BY_CLASS_NAME and has to be added
     assert len(editor_fields) == len(MERGEABLE_FIELDS_BY_CLASS_NAME["MergedPerson"]) + 1
     fields_by_name = {f.name: f for f in editor_fields}
-    assert fields_by_name["givenName"].model_dump() == {
+    assert _dump_without_uids(fields_by_name["givenName"]) == {
         "is_required": False,
         "value_type": ["str"],
         "name": "givenName",
@@ -619,6 +655,7 @@ def test_transform_models_to_fields() -> None:
                     "render_textarea": False,
                     "allow_subtractive": True,
                     "allow_preventive": True,
+                    "text_or_link": False,
                 },
                 "editor_values": [],
                 "enabled": True,
@@ -646,6 +683,7 @@ def test_transform_models_to_fields() -> None:
                     "render_textarea": False,
                     "allow_subtractive": True,
                     "allow_preventive": True,
+                    "text_or_link": False,
                 },
                 "editor_values": [
                     {
@@ -662,7 +700,7 @@ def test_transform_models_to_fields() -> None:
             },
         ],
     }
-    assert fields_by_name["memberOf"].model_dump() == {
+    assert _dump_without_uids(fields_by_name["memberOf"]) == {
         "is_required": False,
         "value_type": ["MergedOrganizationalUnit"],
         "name": "memberOf",
@@ -690,6 +728,7 @@ def test_transform_models_to_fields() -> None:
                     "render_textarea": False,
                     "allow_subtractive": True,
                     "allow_preventive": True,
+                    "text_or_link": False,
                 },
                 "editor_values": [],
                 "enabled": False,
@@ -717,6 +756,7 @@ def test_transform_models_to_fields() -> None:
                     "render_textarea": False,
                     "allow_subtractive": True,
                     "allow_preventive": True,
+                    "text_or_link": False,
                 },
                 "editor_values": [],
                 "enabled": True,
@@ -861,19 +901,50 @@ def test_transform_fields_to_preventive(
         ),
         (
             EditorValue(
-                text="ConsentType", badge=ConsentType["EXPRESSED_CONSENT"].name
+                text="Gesetz",
+                badge=LinkLanguage.DE.name,
+                href="https://gesetz",
+                external=True,
             ),
+            "hasLegalBasis",
+            "AdditiveResource",
+            "Resource",
+            Link(url="https://gesetz", language=LinkLanguage.DE, title="Gesetz"),
+        ),
+        (
+            EditorValue(text="Einwilligung", badge=TextLanguage.DE.name),
+            "hasLegalBasis",
+            "AdditiveResource",
+            "Resource",
+            Text(language=TextLanguage.DE, value="Einwilligung"),
+        ),
+        (
+            EditorValue(text="Consent", badge=LANGUAGE_VALUE_NONE, href=""),
+            "hasLegalBasis",
+            "SubtractiveResource",
+            "Resource",
+            Text(language=None, value="Consent"),
+        ),
+        (
+            EditorValue(text="Gesetz", badge=LANGUAGE_VALUE_NONE, external=True),
+            "hasLegalBasis",
+            "AdditiveResource",
+            "Resource",
+            "Gesetz",
+        ),
+        (
+            EditorValue(text="ConsentType", badge=ConsentType.EXPRESSED_CONSENT.name),
             "hasConsentType",
             "AdditiveConsent",
             "Consent",
-            ConsentType["EXPRESSED_CONSENT"],
+            ConsentType.EXPRESSED_CONSENT,
         ),
         (
             EditorValue(),
             "accrualPeriodicity",
             "AdditiveResource",
             "Resource",
-            Frequency["TRIENNIAL"],
+            Frequency.TRIENNIAL,
         ),
         (
             EditorValue(text="2004", badge="year"),
@@ -908,6 +979,10 @@ def test_transform_fields_to_preventive(
         "link",
         "text",
         "textNoneLang",
+        "textOrLink_link",
+        "textOrLink_text",
+        "textOrLink_emptyHref",
+        "textOrLink_linkWithoutUrl",
         "vocab",
         "default_vocab",
         "temporal",
@@ -1097,33 +1172,49 @@ def test_transform_validation_error_to_messages() -> None:
     [
         (
             AdditiveResource(
-                accessRestriction=AccessRestriction["OPEN"],
+                accessRestriction=AccessRestriction.OPEN,
                 contact=[Identifier.generate(seed=999)],
                 unitInCharge=[Identifier.generate(seed=999)],
-                theme=[Theme["PUBLIC_HEALTH"]],
+                theme=[Theme.PUBLIC_HEALTH],
                 title=[Text(value="Dummy resource")],
             ),
-            ["accessRestriction", "contact", "theme", "title", "unitInCharge"],
+            [
+                "accessRestriction",
+                "contact",
+                "resourceCreationMethod",
+                "theme",
+                "title",
+                "unitInCharge",
+            ],
         ),
         (
             ExtractedResource(
                 identifierInPrimarySource="r1",
+                resourceCreationMethod=[ResourceCreationMethod.OTHER],
                 hadPrimarySource=Identifier.generate(seed=42),
-                accessRestriction=AccessRestriction["OPEN"],
+                accessRestriction=AccessRestriction.OPEN,
                 contact=[Identifier.generate(seed=999)],
                 unitInCharge=[Identifier.generate(seed=999)],
-                theme=[Theme["PUBLIC_HEALTH"]],
+                theme=[Theme.PUBLIC_HEALTH],
                 title=[Text(value="Dummy resource")],
             ),
-            ["accessRestriction", "contact", "theme", "title", "unitInCharge"],
+            [
+                "accessRestriction",
+                "contact",
+                "resourceCreationMethod",
+                "theme",
+                "title",
+                "unitInCharge",
+            ],
         ),
         (
             ExtractedPerson(
+                fullName=["Test Person"],
                 email=["person000@rki.de"],
                 hadPrimarySource=MEX_PRIMARY_SOURCE_STABLE_TARGET_ID,
                 identifierInPrimarySource="person-000",
             ),
-            [],
+            ["fullName"],
         ),
     ],
 )

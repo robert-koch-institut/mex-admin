@@ -22,6 +22,7 @@ from mex.admin.style_helper import (
     flex1_style,
     flex3_style,
 )
+from mex.common.types import Link, LinkLanguage, Text, TextLanguage
 
 locale_service = LocaleService.get()
 
@@ -35,7 +36,7 @@ def editor_value_switch(
     """Return a switch for toggling subtractive rules."""
     return rx.switch(
         checked=value.enabled,
-        on_change=RuleState.toggle_field_value(field_name, value),  # type: ignore[operator]
+        on_change=RuleState.toggle_field_value(field_name, value),
         custom_attrs={
             "data-testid": f"switch-{field_name}-{primary_source.identifier}-{index}"
         },
@@ -67,7 +68,7 @@ def editor_edit_button(
         variant="soft",
         size="1",
         on_click=[
-            RuleState.toggle_field_value_editing(field_name, index),  # type: ignore[operator]
+            RuleState.toggle_field_value_editing(field_name, index),
             RuleState.resolve_identifiers,
         ],
         custom_attrs={
@@ -170,7 +171,7 @@ def remove_additive_button(
         color_scheme="tomato",
         variant="soft",
         size="1",
-        on_click=RuleState.remove_additive_value(field_name, index),  # type: ignore[operator]
+        on_click=RuleState.remove_additive_value(field_name, index),
         custom_attrs={
             "data-testid": f"additive-rule-{field_name}-{index}-remove-button"
         },
@@ -186,7 +187,7 @@ def href_input(
     return rx.input(
         placeholder="URL",
         value=rx.cond(href, href, ""),  # type: ignore[call-overload]
-        on_change=RuleState.set_href_value(field_name, index),  # type: ignore[operator]
+        on_change=RuleState.set_href_value(field_name, index),
         style=rx.Style(
             margin="calc(-1 * var(--space-1))",
             width="100%",
@@ -204,7 +205,7 @@ def text_input(
     return rx.input(
         placeholder="Text",
         value=rx.cond(text, text, ""),  # type: ignore[call-overload]
-        on_change=RuleState.set_text_value(field_name, index),  # type: ignore[operator]
+        on_change=RuleState.set_text_value(field_name, index),
         style=rx.Style(
             margin="calc(-1 * var(--space-1))",
             width="100%",
@@ -222,7 +223,7 @@ def textarea_input(
     return rx.text_area(
         placeholder="Text",
         value=rx.cond(text, text, ""),  # type: ignore[call-overload]
-        on_change=RuleState.set_text_value(field_name, index),  # type: ignore[operator]
+        on_change=RuleState.set_text_value(field_name, index),
         style=rx.Style(
             margin="calc(-1 * var(--space-1))",
             width="100%",
@@ -244,7 +245,7 @@ def identifier_input(
         rx.input(
             placeholder="Identifier",
             value=rx.cond(identifier, identifier, ""),  # type: ignore[call-overload]
-            on_change=RuleState.set_identifier_value(field.name, index),  # type: ignore[operator]
+            on_change=RuleState.set_identifier_value(field.name, index),
             style=rx.Style(
                 margin="calc(-1 * var(--space-1))",
                 width="100%",
@@ -256,7 +257,7 @@ def identifier_input(
         search_reference_dialog(
             on_identifier_selected=lambda x: RuleState.select_identifier_value(
                 field_translation.field.name, index, x
-            ),  # type: ignore[operator]
+            ),
             reference_types=field_translation.field.value_type,
             field_label=field_translation.label,
         ),
@@ -267,13 +268,20 @@ def badge_input(
     field_name: str,
     index: int,
     input_config: InputConfig,
-    badge: str | None,
+    value: EditorValue,
 ) -> rx.Component:
     """Render an input component for editing a badge attribute."""
+    badge = value.badge
     return rx.fragment(
-        rx.foreach(
-            input_config.badge_titles,
-            render_span,
+        rx.cond(
+            input_config.text_or_link,
+            render_span(
+                rx.cond(value.external, LinkLanguage.__name__, TextLanguage.__name__)  # type: ignore[call-overload]
+            ),
+            rx.foreach(
+                input_config.badge_titles,
+                render_span,
+            ),
         ),
         rx.box(
             rx.select(
@@ -287,7 +295,7 @@ def badge_input(
                 variant="soft",
                 radius="medium",
                 color_scheme="gray",
-                on_change=RuleState.set_badge_value(field_name, index),  # type: ignore[operator]
+                on_change=RuleState.set_badge_value(field_name, index),
                 custom_attrs={
                     "data-testid": f"additive-rule-{field_name}-{index}-badge"
                 },
@@ -306,7 +314,8 @@ def additive_rule_input(
     field = field_translation.field
     return rx.hstack(
         rx.cond(
-            input_config.editable_href,
+            input_config.editable_href
+            & (~cast("rx.vars.BooleanVar", input_config.text_or_link) | value.external),
             add_flex1(href_input(field.name, index, value.href)),
         ),
         rx.cond(
@@ -323,7 +332,7 @@ def additive_rule_input(
         ),
         rx.cond(
             input_config.editable_badge,
-            add_flex1(badge_input(field.name, index, input_config, value.badge)),
+            add_flex1(badge_input(field.name, index, input_config, value)),
         ),
     )
 
@@ -358,6 +367,7 @@ def editor_value_card(
         custom_attrs={
             "data-testid": f"value-{field_name}-{primary_source.identifier}-{index}"
         },
+        key=value.uid,
     )
 
 
@@ -371,7 +381,7 @@ def primary_source_switch(
         on_change=RuleState.toggle_primary_source(
             field_name,
             primary_source.name.href,
-        ),  # type: ignore[operator]
+        ),
         custom_attrs={
             "data-testid": f"switch-{field_name}-{primary_source.identifier}"
         },
@@ -408,31 +418,61 @@ def primary_source_name(
     )
 
 
+def _add_button(
+    label: str,
+    field_name: str,
+    external: bool,  # noqa: FBT001
+    test_id: str,
+) -> rx.Component:
+    """Render a single button for adding a new additive value."""
+    return rx.button(
+        rx.icon(
+            "circle-plus",
+            height="1rem",
+            width="1rem",
+        ),
+        label,
+        color_scheme="jade",
+        variant="soft",
+        size="1",
+        on_click=RuleState.add_additive_value(field_name, external),
+        custom_attrs={"data-testid": test_id},
+    )
+
+
 def new_additive_button(
     field_translation: FieldTranslation,
     primary_source_identifier: str,
+    input_config: InputConfig,
 ) -> rx.Component:
-    """Render a button for adding new additive rules, followed by suggestions."""
+    """Render buttons for adding new additive rules, followed by suggestions.
+
+    Fields that accept either text or links get one button for each.
+    """
     field_name = field_translation.field.name
+    label = (
+        f"{RuleState.label_additive_rule_add_button_prefix} {field_translation.label}"
+    )
+    test_id = f"new-additive-{field_name}-{primary_source_identifier}"
     return rx.card(
         rx.flex(
-            rx.button(
-                rx.icon(
-                    "circle-plus",
-                    height="1rem",
-                    width="1rem",
+            rx.cond(
+                input_config.text_or_link,
+                rx.hstack(
+                    _add_button(
+                        f"{label} ({Text.__name__})",
+                        field_name,
+                        False,  # noqa: FBT003
+                        test_id,
+                    ),
+                    _add_button(
+                        f"{label} ({Link.__name__})",
+                        field_name,
+                        True,  # noqa: FBT003
+                        f"{test_id}-link",
+                    ),
                 ),
-                f"{RuleState.label_additive_rule_add_button_prefix} "
-                f"{field_translation.label}",
-                color_scheme="jade",
-                variant="soft",
-                size="1",
-                on_click=RuleState.add_additive_value(field_name),  # type: ignore[operator]
-                custom_attrs={
-                    "data-testid": (
-                        f"new-additive-{field_name}-{primary_source_identifier}"
-                    )
-                },
+                _add_button(label, field_name, False, test_id),  # noqa: FBT003
             ),
             suggestion_chips(field_name),
             align="center",
@@ -454,7 +494,7 @@ def suggestion_chip(field_name: str, chip: SuggestionChip) -> rx.Component:
         variant="soft",
         size="1",
         title=chip.tooltip,
-        on_click=RuleState.add_suggested_value(field_name, chip.badge),  # type: ignore[operator]
+        on_click=RuleState.add_suggested_value(field_name, chip.badge),
         custom_attrs={"data-testid": f"suggestion-{field_name}-{chip.badge}"},
     )
 
@@ -512,6 +552,7 @@ def editor_primary_source_stack(
                 new_additive_button(
                     field_translation,
                     primary_source.identifier,
+                    primary_source.input_config,
                 ),
             ),
             # the add button is what fills this column when a primary source has
@@ -553,6 +594,7 @@ def editor_primary_source(
         custom_attrs={
             "data-testid": f"primary-source-{field_name}-{primary_source.identifier}",
         },
+        key=primary_source.identifier,
     )
 
 
@@ -593,6 +635,7 @@ def editor_field(field_translation: FieldTranslation) -> rx.Component:
         style=rx.Style(margin="var(--space-3) 0"),
         custom_attrs={"data-testid": f"field-{field.name}"},
         role="row",
+        key=field.name,
     )
 
 
@@ -652,10 +695,10 @@ def submit_button() -> rx.Component:
             size="3",
             color_scheme="jade",
             on_click=[
-                RuleState.set_is_submitting(value=True),  # type: ignore[operator]
+                RuleState.set_is_submitting(value=True),
                 RuleState.submit_rule_set,
                 RuleState.resolve_identifiers,
-                RuleState.set_is_submitting(value=False),  # type: ignore[operator]
+                RuleState.set_is_submitting(value=False),
             ],
             disabled=RuleState.is_submitting,
             style=rx.Style(margin="var(--line-height-1) 0"),

@@ -1,9 +1,10 @@
 from collections.abc import Sequence
 from importlib.resources import files
 from typing import Protocol
+from uuid import uuid4
 
 import yaml
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 
 class EqualityDetector(Protocol):
@@ -32,11 +33,23 @@ class EditorValue(BaseModel):
     external: bool = False
     enabled: bool = True
     being_edited: bool = False
+    # Stable identity for keying rendered lists, not part of the value itself.
+    uid: str = Field(default_factory=lambda: uuid4().hex)
+
+    def __eq__(self, other: object) -> bool:
+        """Compare values, ignoring the uid."""
+        if isinstance(other, EditorValue):
+            return self.model_dump(exclude={"uid"}) == other.model_dump(exclude={"uid"})
+        return NotImplemented
+
+    __hash__ = None  # type: ignore[assignment]
 
     def is_equal(self, other: EqualityDetector) -> bool:
         """Check if self and other are equal."""
         if isinstance(other, EditorValue):
-            exclude = {"text"} if other.identifier and not other.text else set()
+            exclude = {"uid"}
+            if other.identifier and not other.text:
+                exclude.add("text")
             self_dict = self.model_dump(exclude=exclude)
             other_dict = other.model_dump(exclude=exclude)
             return self_dict == other_dict

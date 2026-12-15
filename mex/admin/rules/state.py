@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 import reflex as rx
 from pydantic import ValidationError
-from reflex.event import EventSpec
+from reflex.event import EventCallback, EventSpec
 from requests import RequestException
 from starlette import status
 
@@ -85,7 +85,7 @@ class RuleState(State, LocalStorageMixinState):
         item_id: str
         draft_id: str
 
-    @rx.var(cache=True, deps=["fields", "_api_fields"])
+    @rx.var(cache=True, deps=["fields", "_api_fields"], auto_deps=False)
     def has_changes(self) -> bool:
         """Indicates if the current edit state differs from the original loaded state.
 
@@ -111,7 +111,7 @@ class RuleState(State, LocalStorageMixinState):
             self.update_edit(
                 self.item_id,
                 LocalEdit(fields=_fields),
-            )  # type: ignore[operator]
+            )
         elif self.draft_id:
             self.update_draft(
                 self.draft_id,
@@ -119,11 +119,11 @@ class RuleState(State, LocalStorageMixinState):
                     fields=_fields,
                     stem_type=self.stem_type or "",
                 ),
-            )  # type: ignore[operator]
+            )
         yield RuleState.fetch_suggestions  # type: ignore[misc]
 
     @rx.event
-    def fetch_suggestions(self) -> Generator[EventSpec]:
+    def fetch_suggestions(self) -> Generator[EventSpec | EventCallback[()]]:
         """Request vocabulary suggestions for the current fields, debounced.
 
         Every call supersedes the previous ones, so only the last of a burst of
@@ -178,13 +178,13 @@ class RuleState(State, LocalStorageMixinState):
     def delete_local_state(self) -> None:
         """Delete local state for draft or edit."""
         if self.item_id:
-            self.delete_edit(self.item_id)  # type: ignore[operator]
+            self.delete_edit(self.item_id)
         elif self.draft_id:
-            self.delete_draft(self.draft_id)  # type: ignore[operator]
+            self.delete_draft(self.draft_id)
 
-    @rx.var(cache=True, deps=["fields", "current_locale"])
+    @rx.var(cache=True, deps=["fields", "current_locale", "stem_type"], auto_deps=False)
     def translated_fields(self) -> list[FieldTranslation]:
-        """Compute the translated fields based on fields and current_locale.
+        """Compute the translated fields based on fields, current_locale and stem_type.
 
         Returns:
             Translated fields containing label and description translation.
@@ -205,7 +205,11 @@ class RuleState(State, LocalStorageMixinState):
             ]
         return []
 
-    @rx.var(cache=True, deps=["suggestions", "current_locale"])
+    @rx.var(
+        cache=True,
+        deps=["suggestions", "current_locale", "stem_type"],
+        auto_deps=False,
+    )
     def translated_suggestions(self) -> dict[str, list[SuggestionChip]]:
         """Add a translated tooltip to the suggestions based on current_locale.
 
@@ -244,7 +248,7 @@ class RuleState(State, LocalStorageMixinState):
         }
 
     @rx.event
-    def resolve_identifiers(self) -> Generator[EventSpec]:
+    def resolve_identifiers(self) -> Generator[EventSpec | EventCallback[()]]:
         """Resolve identifiers to human readable display values.
 
         Background events start right away and do not wait for the events queued
@@ -283,9 +287,11 @@ class RuleState(State, LocalStorageMixinState):
         if self.item_id:
             connector = BackendApiConnector.get()
             extracted_items_response = connector.fetch_extracted_items(
+                query_string="",
+                entity_type=[],
                 reference_filters=[
                     ReferenceFilter(field="stableTargetId", identifiers=[self.item_id])
-                ]
+                ],
             )
             return extracted_items_response.items
         return []
@@ -316,7 +322,7 @@ class RuleState(State, LocalStorageMixinState):
         return rule_set_request_class()
 
     @rx.event
-    def refresh(self) -> Generator[EventSpec | None]:
+    async def refresh(self) -> AsyncGenerator[EventSpec | None]:  # noqa: C901
         """Refresh the edit or create page."""
         self.delete_reset_mode = None
         self.suggestions = {}
@@ -333,19 +339,20 @@ class RuleState(State, LocalStorageMixinState):
             return
 
         try:
-            extracted_items = self._get_extracted_items()
+            extracted_items = await asyncio.to_thread(self._get_extracted_items)
         except RequestException as exc:
             self.is_loading = False
             self.load_error = "backend"
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching extracted items", response_payload(exc)
-            )
+            ):
+                yield event
             return
 
         if extracted_items:
             self.stem_type = transform_models_to_stem_type(extracted_items)
         try:
-            rule_set = self._get_rule_set()
+            rule_set = await asyncio.to_thread(self._get_rule_set)
         except RequestException as exc:
             self.is_loading = False
             # a missing rule-set for an item without any extracted items means
@@ -357,9 +364,10 @@ class RuleState(State, LocalStorageMixinState):
                 and not extracted_items
                 else "backend"
             )
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error fetching rule items", response_payload(exc)
-            )
+            ):
+                yield event
             return
 
         if rule_set and self.item_id:
@@ -417,7 +425,7 @@ class RuleState(State, LocalStorageMixinState):
         return connector.create_rule_set(rule_set)
 
     @rx.event
-    def submit_rule_set(self) -> Generator[EventSpec]:
+    async def submit_rule_set(self) -> AsyncGenerator[EventSpec]:
         """Convert the fields to a rule set and submit it to the backend."""
         if self.stem_type is None:
             self.reset()  # type: ignore[no-untyped-call]
@@ -431,12 +439,15 @@ class RuleState(State, LocalStorageMixinState):
             self.validation_messages = transform_validation_error_to_messages(exc)
             return
         try:
-            rule_set_response = self._send_rule_set_request(rule_set_request)
+            rule_set_response = await asyncio.to_thread(
+                self._send_rule_set_request, rule_set_request
+            )
         except RequestException as exc:
             self.reset()  # type: ignore[no-untyped-call]
-            yield from escalate_error(
+            for event in escalate_error(
                 "backend", "error submitting rule set", response_payload(exc)
-            )
+            ):
+                yield event
             return
 
         yield RuleState.delete_local_state  # type: ignore[misc]
@@ -538,10 +549,16 @@ class RuleState(State, LocalStorageMixinState):
         yield RuleState.update_local_state  # type: ignore[misc]
 
     @rx.event
-    def add_additive_value(self, field_name: str) -> Generator[EventSpec]:
-        """Add an additive rule to the given field."""
+    def add_additive_value(
+        self,
+        field_name: str,
+        external: bool = False,  # noqa: FBT001, FBT002
+    ) -> Generator[EventSpec]:
+        """Add an additive rule to the given field, external marks it as a link."""
         primary_source = self._get_editable_primary_source_by_field_name(field_name)
-        primary_source.editor_values.append(EditorValue(being_edited=True))
+        primary_source.editor_values.append(
+            EditorValue(being_edited=True, external=external)
+        )
         yield RuleState.update_local_state  # type: ignore[misc]
 
     @rx.event
