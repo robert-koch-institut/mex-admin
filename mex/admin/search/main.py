@@ -137,7 +137,7 @@ def ref_filter_value_input(
     return rx.hstack(
         rx.input(
             placeholder="Identifier",
-            value=rx.cond(val.identifier, val.identifier, ""),  # type: ignore[call-overload]
+            value=rx.cond(val.identifier, val.identifier, ""),  # type: ignore[arg-type, type-var]
             on_change=lambda value: SearchState.set_ref_filter_value(
                 index, val_index, value
             ),
