@@ -39,7 +39,7 @@ def editor_value_switch(
         custom_attrs={
             "data-testid": f"switch-{field_name}-{primary_source.identifier}-{index}"
         },
-        color_scheme=rx.cond(primary_source.enabled, "blue", "gray"),  # type: ignore[call-overload]
+        color_scheme=rx.cond(primary_source.enabled, "blue", "gray"),
     )
 
 
@@ -88,7 +88,7 @@ def editor_static_value(
     return rx.hstack(
         render_value(
             value,
-            rx.cond(primary_source.input_config.render_textarea, False, True),  # type: ignore[call-overload]  # noqa: FBT003
+            rx.cond(primary_source.input_config.render_textarea, False, True),  # noqa: FBT003
         ),
         rx.cond(
             State.has_write_access & primary_source.input_config.allow_subtractive,
@@ -126,7 +126,7 @@ def editor_additive_value(
                 add_flex1(
                     render_value(
                         value,
-                        rx.cond(  # type: ignore[call-overload]
+                        rx.cond(
                             primary_source.input_config.render_textarea,
                             False,  # noqa: FBT003
                             True,  # noqa: FBT003
@@ -185,7 +185,7 @@ def href_input(
     """Render an input component for editing a href attribute."""
     return rx.input(
         placeholder="URL",
-        value=rx.cond(href, href, ""),  # type: ignore[call-overload]
+        value=rx.cond(href, href, ""),  # type: ignore[arg-type, type-var]
         on_change=RuleState.set_href_value(field_name, index),
         style=rx.Style(
             margin="calc(-1 * var(--space-1))",
@@ -203,7 +203,7 @@ def text_input(
     """Render an input component for editing a text attribute."""
     return rx.input(
         placeholder="Text",
-        value=rx.cond(text, text, ""),  # type: ignore[call-overload]
+        value=rx.cond(text, text, ""),  # type: ignore[arg-type, type-var]
         on_change=RuleState.set_text_value(field_name, index),
         style=rx.Style(
             margin="calc(-1 * var(--space-1))",
@@ -221,7 +221,7 @@ def textarea_input(
     """Render a textarea component for editing a textarea attribute."""
     return rx.text_area(
         placeholder="Text",
-        value=rx.cond(text, text, ""),  # type: ignore[call-overload]
+        value=rx.cond(text, text, ""),  # type: ignore[arg-type]
         on_change=RuleState.set_text_value(field_name, index),
         style=rx.Style(
             margin="calc(-1 * var(--space-1))",
@@ -243,7 +243,7 @@ def identifier_input(
     return rx.hstack(
         rx.input(
             placeholder="Identifier",
-            value=rx.cond(identifier, identifier, ""),  # type: ignore[call-overload]
+            value=rx.cond(identifier, identifier, ""),  # type: ignore[arg-type, type-var]
             on_change=RuleState.set_identifier_value(field.name, index),
             style=rx.Style(
                 margin="calc(-1 * var(--space-1))",
@@ -275,7 +275,7 @@ def badge_input(
         rx.cond(
             input_config.text_or_link,
             render_span(
-                rx.cond(value.external, LinkLanguage.__name__, TextLanguage.__name__)  # type: ignore[call-overload]
+                rx.cond(value.external, LinkLanguage.__name__, TextLanguage.__name__)  # type: ignore[arg-type]
             ),
             rx.foreach(
                 input_config.badge_titles,
@@ -285,10 +285,10 @@ def badge_input(
         rx.box(
             rx.select(
                 input_config.badge_options,
-                value=rx.cond(  # type: ignore[arg-type]
+                value=rx.cond(
                     badge,
-                    badge,
-                    rx.cond(input_config.badge_default, input_config.badge_default, ""),  # type: ignore[call-overload]
+                    badge,  # type: ignore[arg-type]
+                    rx.cond(input_config.badge_default, input_config.badge_default, ""),  # type: ignore[arg-type]
                 ),
                 size="1",
                 variant="soft",
@@ -360,7 +360,7 @@ def editor_value_card(
                 value,
             ),
         ),
-        background=rx.cond(  # type: ignore[call-overload]
+        background=rx.cond(
             primary_source.enabled & value.enabled, "inherit", "var(--gray-a4)"
         ),
         custom_attrs={
@@ -408,7 +408,7 @@ def primary_source_name(
                 ),
             ),
         ),
-        background=rx.cond(primary_source.enabled, "inherit", "var(--gray-a4)"),  # type: ignore[call-overload]
+        background=rx.cond(primary_source.enabled, "inherit", "var(--gray-a4)"),
         custom_attrs={
             "data-testid": (
                 f"primary-source-{field_name}-{primary_source.identifier}-name"

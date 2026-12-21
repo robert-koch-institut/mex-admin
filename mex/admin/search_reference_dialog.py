@@ -289,7 +289,7 @@ def search_reference_dialog(
         ),
         rx.dialog.content(
             rx.dialog.title(
-                rx.cond(  # type: ignore[call-overload]
+                rx.cond(
                     field_label,
                     f"{SearchReferenceDialogState.label_title} ({field_label})",
                     f"{SearchReferenceDialogState.label_title}",

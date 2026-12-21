@@ -11,10 +11,7 @@ ITEM_PATH = f"/item/{MEX_PRIMARY_SOURCE_STABLE_TARGET_ID}"
 
 
 def test_state_logout(monkeypatch: MonkeyPatch) -> None:
-    state = State(
-        user=User(name="Test", write_access=True),
-        parent_state=MagicMock(),
-    )
+    state = State(user=User(name="Test", write_access=True))
     monkeypatch.setattr(State, "_mark_dirty", MagicMock(spec=State._mark_dirty))
 
     assert state.user

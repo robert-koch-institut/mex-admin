@@ -124,7 +124,7 @@ def logout_button() -> rx.Component:
     return rx.button(
         State.label_nav_bar_logout_button,
         rx.icon("arrow-right", size=18),
-        on_click=rx.cond(  # type: ignore[call-overload]
+        on_click=rx.cond(
             CreateState.draft_count + EditState.edit_count,
             State.set_is_unsaved_changes_dialog_open(True),
             State.logout,
@@ -170,7 +170,7 @@ def language_switcher_segment(locale: MExLocale) -> rx.Component:
             paddingLeft="var(--space-3)",
             paddingRight="var(--space-3)",
             fontWeight="var(--font-weight-bold)",
-            backgroundColor=rx.cond(  # type: ignore[call-overload]
+            backgroundColor=rx.cond(
                 is_current, "var(--nav-bar-button-bg)", "transparent"
             ),
             color="var(--nav-bar-fg)",
@@ -226,8 +226,8 @@ def nav_link(item: NavItem) -> rx.Component:
     link = rx.link(
         rx.text(item.title, size="4", weight="medium"),
         href=item.raw_path,
-        underline=rx.cond(item.active, "always", "none"),  # type: ignore[call-overload]
-        class_name=rx.cond(item.active, "nav-item nav-item-active", "nav-item"),  # type: ignore[call-overload]
+        underline=rx.cond(item.active, "always", "none"),
+        class_name=rx.cond(item.active, "nav-item nav-item-active", "nav-item"),
         # radix links are accent colored, which is unreadable on the accent fill
         style=rx.Style(
             color="var(--nav-bar-fg)",
