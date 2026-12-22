@@ -57,7 +57,7 @@ image:
 		--tag rki/mex-admin:latest .; \
 
 run: image
-	# run the frontend as a docker container
+	# run the service as a docker container
 	@ echo running docker container mex-admin:${LATEST}; \
 	docker run \
 		--env MEX_ADMIN_FRONTEND_HOST=0.0.0.0 \
