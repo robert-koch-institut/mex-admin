@@ -9,6 +9,7 @@ from mex.admin.rules.models import (
     EditorPrimarySource,
     FieldTranslation,
     InputConfig,
+    SuggestionChip,
     ValidationMessage,
 )
 from mex.admin.rules.state import RuleState
@@ -444,7 +445,7 @@ def new_additive_button(
     primary_source_identifier: str,
     input_config: InputConfig,
 ) -> rx.Component:
-    """Render buttons for adding new additive rules to a given field.
+    """Render buttons for adding new additive rules, followed by suggestions.
 
     Fields that accept either text or links get one button for each.
     """
@@ -454,18 +455,66 @@ def new_additive_button(
     )
     test_id = f"new-additive-{field_name}-{primary_source_identifier}"
     return rx.card(
-        rx.cond(
-            input_config.text_or_link,
-            rx.hstack(
-                _add_button(f"{label} ({Text.__name__})", field_name, False, test_id),  # noqa: FBT003
-                _add_button(
-                    f"{label} ({Link.__name__})",
-                    field_name,
-                    True,  # noqa: FBT003
-                    f"{test_id}-link",
+        rx.flex(
+            rx.cond(
+                input_config.text_or_link,
+                rx.hstack(
+                    _add_button(
+                        f"{label} ({Text.__name__})",
+                        field_name,
+                        False,  # noqa: FBT003
+                        test_id,
+                    ),
+                    _add_button(
+                        f"{label} ({Link.__name__})",
+                        field_name,
+                        True,  # noqa: FBT003
+                        f"{test_id}-link",
+                    ),
                 ),
+                _add_button(label, field_name, False, test_id),  # noqa: FBT003
             ),
-            _add_button(label, field_name, False, test_id),  # noqa: FBT003
+            suggestion_chips(field_name),
+            align="center",
+            gap="var(--space-4)",
+            wrap="wrap",
+        ),
+    )
+
+
+def suggestion_chip(field_name: str, chip: SuggestionChip) -> rx.Component:
+    """Render a button that adds a suggested vocabulary value to the given field."""
+    return rx.button(
+        chip.badge,
+        rx.text(
+            f"{chip.percent}%",
+            style=rx.Style(color=rx.color("gray", 10)),
+        ),
+        color_scheme="iris",
+        variant="soft",
+        size="1",
+        title=chip.tooltip,
+        on_click=RuleState.add_suggested_value(field_name, chip.badge),
+        custom_attrs={"data-testid": f"suggestion-{field_name}-{chip.badge}"},
+    )
+
+
+def suggestion_chips(field_name: str) -> rx.Component:
+    """Render the suggested vocabulary values for the given field, if any."""
+    chips = cast(
+        "rx.vars.ArrayVar[list[SuggestionChip]]",
+        RuleState.translated_suggestions.get(field_name, []),
+    )
+    return rx.cond(
+        chips.length() > 0,
+        rx.flex(
+            rx.text(RuleState.label_suggestions_prefix, size="1"),
+            rx.foreach(chips, lambda chip: suggestion_chip(field_name, chip)),
+            align="center",
+            gap="var(--space-2)",
+            wrap="wrap",
+            style=rx.Style(color=rx.color("gray", 10)),
+            custom_attrs={"data-testid": f"suggestions-{field_name}"},
         ),
     )
 
